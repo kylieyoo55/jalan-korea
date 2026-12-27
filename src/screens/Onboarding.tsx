@@ -7,15 +7,21 @@ import React, { useState } from 'react';
 import { ScrollView, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Bubble, Flag, Stage } from '../art';
-import { TRACK_LEVELS } from '../data/courses';
 import { tr } from '../i18n';
 import type { ImgKey } from '../images';
 import { useAuth } from '../lib/auth';
+import {
+  DEFAULT_PLACEMENT_POLICY,
+  evaluatePlacement,
+  shouldEarlyStopAfterStep,
+  type PlacementHistoryItem,
+} from '../lib/placementEngine';
 import { useNav } from '../nav';
 import { playSfx } from '../sfx';
 import { useStore, useSubscription } from '../store';
 import { C } from '../theme';
 import { TRACK_META, type G, type NL, type Track } from '../types';
+import type { AnswerOutcome, PlacementQuestion, PlacementTier } from '../types/placement';
 import { CTA, Card, FlatCTA, Mascot, Option, Progress, RoundIcon, Screen, SpeakerBtn, Tap, sayKorean, st } from '../ui';
 
 function Footer({ children }: { children: React.ReactNode }) {
@@ -229,250 +235,250 @@ export function LevelScreen() {
   );
 }
 
-/* ---------- Step 3b: Adaptive 5-Tier Korean Placement Test (up to 12 Questions) ---------- */
-type PlacementQ = {
-  tier: 0 | 1 | 2 | 3 | 4; // 0=Hangul(Pre-A1), 1=Beginner(A1), 2=Pre-Int(A2), 3=Int(B1), 4=Upper/Adv(B2-C1)
-  ko: string;
-  audio?: string; // omitted on pure Hangul reading questions so learners cannot rely on audio clues
-  q: G;
-  opts: G[];
-  ans: number;
-};
-
-const PLACEMENT_QS: PlacementQ[] = [
-  // Tier 0 — Pure Hangul Reading (Pre-A1) — no audio, no loanwords
+/* ---------- Step 3b: Strict 5-Tier Adaptive Korean Placement Test (12 Questions: 2 + 3 + 3 + 2 + 2) ---------- */
+const PLACEMENT_QS: PlacementQuestion[] = [
+  // Tier 0 — Pure Hangul Decoding (Pre-A1): 2 Qs — strictly NO audio, NO romanization, NO loanwords
   {
+    id: 'p-t0-1',
     tier: 0,
+    skill: 'hangul_decode',
     ko: '책상',
-    q: { id: 'Baca kata Hangul ini — apa artinya?', en: 'Read this Hangul word — what does it mean?' },
-    opts: [
+    prompt: { id: 'Baca kata Hangul ini — apa artinya?', en: 'Read this Hangul word — what does it mean?' },
+    options: [
       { id: 'meja belajar', en: 'desk' },
       { id: 'jendela', en: 'window' },
       { id: 'sepatu', en: 'shoes' },
       { id: 'payung', en: 'umbrella' },
     ],
-    ans: 0,
+    correctIndex: 0,
+    hasAudio: false,
+    hasRomanization: false,
   },
   {
+    id: 'p-t0-2',
     tier: 0,
+    skill: 'hangul_decode',
     ko: '다리',
-    q: { id: 'Baca kata Hangul ini — apa artinya?', en: 'Read this Hangul word — what does it mean?' },
-    opts: [
+    prompt: { id: 'Baca kata Hangul ini — apa artinya?', en: 'Read this Hangul word — what does it mean?' },
+    options: [
       { id: 'kepala', en: 'head' },
       { id: 'suara', en: 'sound' },
       { id: 'kaki / jembatan', en: 'leg / bridge' },
       { id: 'pinggang', en: 'waist' },
     ],
-    ans: 2,
+    correctIndex: 2,
+    hasAudio: false,
+    hasRomanization: false,
   },
 
-  // Tier 1 — Everyday Beginner Grammar (A1)
+  // Tier 1 — Everyday Beginner Vocabulary & Grammar (A1): 3 Qs (need >=2/3, <=1 skip)
   {
+    id: 'p-t1-1',
     tier: 1,
+    skill: 'grammar',
     ko: '도서관___ 한국어를 공부해요.',
-    q: { id: 'Pilih partikel yang tepat untuk melengkapi kalimat:', en: 'Choose the right particle to complete the sentence:' },
-    opts: [
+    prompt: { id: 'Pilih partikel yang tepat untuk melengkapi kalimat:', en: 'Choose the right particle to complete the sentence:' },
+    options: [
       { id: '에', en: '에' },
       { id: '에서', en: '에서' },
       { id: '을', en: '을' },
       { id: '까지', en: '까지' },
     ],
-    ans: 1,
+    correctIndex: 1,
+    hasAudio: false,
+    hasRomanization: false,
   },
   {
+    id: 'p-t1-2',
     tier: 1,
+    skill: 'grammar',
     ko: '어제 친구하고 영화를 ___.',
-    q: { id: 'Pilih bentuk kata kerja lampau yang benar:', en: 'Choose the correct past-tense verb form:' },
-    opts: [
+    prompt: { id: 'Pilih bentuk kata kerja lampau yang benar:', en: 'Choose the correct past-tense verb form:' },
+    options: [
       { id: '볼 거예요', en: '볼 거예요' },
       { id: '보고 싶어요', en: '보고 싶어요' },
       { id: '봤어요', en: '봤어요' },
       { id: '보지 마세요', en: '보지 마세요' },
     ],
-    ans: 2,
+    correctIndex: 2,
+    hasAudio: false,
+    hasRomanization: false,
+  },
+  {
+    id: 'p-t1-3',
+    tier: 1,
+    skill: 'vocab',
+    ko: '오늘 날씨가 너무 추워서 따뜻한 차를 마시고 싶어요.',
+    audio: '오늘 날씨가 너무 추워서 따뜻한 차를 마시고 싶어요.',
+    prompt: { id: 'Mengapa pembicara ingin minum teh hangat?', en: 'Why does the speaker want to drink warm tea?' },
+    options: [
+      { id: 'Karena hari ini cuacanya sangat dingin.', en: 'Because the weather is very cold today.' },
+      { id: 'Karena hari ini sangat panas dan lembap.', en: 'Because it is very hot and humid today.' },
+      { id: 'Karena tidak ada air dingin di rumah.', en: 'Because there is no cold water at home.' },
+      { id: 'Karena teman datang berkunjung malam ini.', en: 'Because a friend is visiting tonight.' },
+    ],
+    correctIndex: 0,
+    hasAudio: true,
+    hasRomanization: false,
   },
 
-  // Tier 2 — Pre-Intermediate Connectors & Honorifics (A2)
+  // Tier 2 — Pre-Intermediate Connectors & Honorifics (A2): 3 Qs (need >=2/3, <=1 skip)
   {
+    id: 'p-t2-1',
     tier: 2,
+    skill: 'grammar',
     ko: '한국에 여행 가려고 돈을 모으고 있어요.',
     audio: '한국에 여행 가려고 돈을 모으고 있어요.',
-    q: { id: 'Apa maksud kalimat ini?', en: 'What does this sentence mean?' },
-    opts: [
+    prompt: { id: 'Apa maksud kalimat ini?', en: 'What does this sentence mean?' },
+    options: [
       { id: 'Sudah pulang dari wisata Korea sehingga uang habis.', en: 'Ran out of money after returning from a Korea trip.' },
       { id: 'Sedang menabung dengan tujuan pergi wisata ke Korea.', en: 'Saving money in order to travel to Korea.' },
       { id: 'Tidak jadi pergi ke Korea karena tidak punya uang.', en: 'Canceled the Korea trip because of no money.' },
       { id: 'Meminjam uang dari teman saat berwisata di Korea.', en: 'Borrowed money from a friend while traveling in Korea.' },
     ],
-    ans: 1,
+    correctIndex: 1,
+    hasAudio: true,
+    hasRomanization: false,
   },
   {
+    id: 'p-t2-2',
     tier: 2,
+    skill: 'pragmatics',
     ko: '할머니께서 지금 방에서 ___.',
-    q: { id: 'Pilih kata kerja hormat (honorifik) yang tepat untuk "tidur":', en: 'Choose the proper honorific verb for "is sleeping":' },
-    opts: [
+    prompt: { id: 'Pilih kata kerja hormat (honorifik) yang tepat untuk "tidur":', en: 'Choose the proper honorific verb for "is sleeping":' },
+    options: [
       { id: '자요', en: '자요' },
       { id: '드세요', en: '드세요' },
       { id: '주무세요', en: '주무세요' },
       { id: '계세요', en: '계세요' },
     ],
-    ans: 2,
+    correctIndex: 2,
+    hasAudio: false,
+    hasRomanization: false,
+  },
+  {
+    id: 'p-t2-3',
+    tier: 2,
+    skill: 'grammar',
+    ko: '비가 올 것 같으니까 우산을 챙겨 가세요.',
+    audio: '비가 올 것 같으니까 우산을 챙겨 가세요.',
+    prompt: { id: 'Apa saran pembicara dalam kalimat ini?', en: 'What is the speaker advising in this sentence?' },
+    options: [
+      { id: 'Tinggalkan payung di rumah karena cuaca cerah.', en: 'Leave your umbrella at home because it is sunny.' },
+      { id: 'Bawalah payung karena sepertinya akan turun hujan.', en: 'Bring an umbrella because it looks like it will rain.' },
+      { id: 'Belilah payung baru setelah hujan berhenti.', en: 'Buy a new umbrella after the rain stops.' },
+      { id: 'Tunggu di dalam sampai angin reda.', en: 'Wait inside until the wind calms down.' },
+    ],
+    correctIndex: 1,
+    hasAudio: true,
+    hasRomanization: false,
   },
 
-  // Tier 3 — Intermediate Grammar & Nuance (B1 / TOPIK II Lv.3)
+  // Tier 3 — Intermediate Indirect Speech & Nuance (B1): 2 Qs (strict 2/2, 0 skip)
   {
+    id: 'p-t3-1',
     tier: 3,
+    skill: 'pragmatics',
     ko: '민수가 내일 회의에 못 온다고 했어요.',
     audio: '민수가 내일 회의에 못 온다고 했어요.',
-    q: { id: 'Apa maksud kalimat kutipan tidak langsung ini?', en: 'What does this indirect quotation mean?' },
-    opts: [
+    prompt: { id: 'Apa maksud kalimat kutipan tidak langsung ini?', en: 'What does this indirect quotation mean?' },
+    options: [
       { id: 'Minsu bertanya apakah rapat besok dibatalkan.', en: 'Minsu asked if tomorrow’s meeting is canceled.' },
       { id: 'Minsu mengajak kita hadir di rapat besok.', en: 'Minsu suggested we attend tomorrow’s meeting.' },
       { id: 'Minsu mengatakan bahwa dia tidak bisa datang ke rapat besok.', en: 'Minsu said that he cannot come to tomorrow’s meeting.' },
       { id: 'Minsu menyuruh saya tidak datang ke rapat besok.', en: 'Minsu told me not to come to tomorrow’s meeting.' },
     ],
-    ans: 2,
+    correctIndex: 2,
+    hasAudio: true,
+    hasRomanization: false,
   },
   {
+    id: 'p-t3-2',
     tier: 3,
-    ko: '창문을 열어 놓아서 방이 추워졌어요.',
-    audio: '창문을 열어 놓아서 방이 추워졌어요.',
-    q: { id: 'Apa nuansa "-아/어 놓다" dalam kalimat ini?', en: 'What nuance does "-아/어 놓다" express here?' },
-    opts: [
-      { id: 'Mencoba membuka jendela untuk pertama kalinya', en: 'Tried opening the window for the first time' },
-      { id: 'Membiarkan jendela tetap terbuka sehingga ruangan jadi dingin', en: 'Left the window open (maintaining that state), so the room got cold' },
-      { id: 'Hampir saja membuka jendela tetapi tidak jadi', en: 'Almost opened the window but stopped' },
-      { id: 'Membuka jendela terus-menerus setiap pagi', en: 'Keeps opening the window every single morning' },
-    ],
-    ans: 1,
-  },
-  {
-    tier: 3,
+    skill: 'grammar',
     ko: '지하철에서 내릴 역을 지나칠 뻔했어요.',
     audio: '지하철에서 내릴 역을 지나칠 뻔했어요.',
-    q: { id: 'Apa yang sebenarnya terjadi pada pembicara?', en: 'What actually happened to the speaker?' },
-    opts: [
+    prompt: { id: 'Apa yang sebenarnya terjadi pada pembicara?', en: 'What actually happened to the speaker?' },
+    options: [
       { id: 'Sudah terlewat stasiunnya dan harus naik arah balik.', en: 'Actually missed the station and had to go back.' },
       { id: 'Sengaja melewati stasiun itu untuk turun di stasiun berikutnya.', en: 'Intentionally skipped the station to get off later.' },
       { id: 'Hampir saja melewati stasiun turun, tetapi berhasil turun tepat waktu.', en: 'Almost missed their stop, but managed to get off in time.' },
       { id: 'Selalu melewati stasiun tersebut setiap pulang kerja.', en: 'Always misses that station on the way home.' },
     ],
-    ans: 2,
+    correctIndex: 2,
+    hasAudio: true,
+    hasRomanization: false,
   },
 
-  // Tier 4 — Upper-Intermediate to Advanced (B2–C1 / TOPIK II Lv.4–5)
+  // Tier 4 — Upper-Intermediate to Advanced News & Formal Korean (B2–C1): 2 Qs (strict 2/2, 0 skip)
   {
+    id: 'p-t4-1',
     tier: 4,
+    skill: 'reading',
     ko: '갑작스러운 폭설로 항공편이 잇따라 결항되는 바람에 승객들이 큰 불편을 겪었다.',
     audio: '갑작스러운 폭설로 항공편이 잇따라 결항되는 바람에 승객들이 큰 불편을 겪었다.',
-    q: { id: 'Pilih interpretasi paling akurat dari kalimat berita ini:', en: 'Choose the most accurate interpretation of this news sentence:' },
-    opts: [
+    prompt: { id: 'Pilih interpretasi paling akurat dari kalimat berita ini:', en: 'Choose the most accurate interpretation of this news sentence:' },
+    options: [
       { id: 'Meskipun salju lebat turun, semua penerbangan berangkat tepat waktu.', en: 'Despite heavy snow, all flights departed on schedule.' },
       { id: 'Akibat penerbangan dibatalkan berturut-turut karena hujan salju mendadak, penumpang mengalami ketidaknyamanan besar.', en: 'Because flights were canceled one after another due to sudden heavy snow, passengers suffered major inconvenience.' },
       { id: 'Penumpang membatalkan tiket sendiri agar terhindar dari badai angin.', en: 'Passengers canceled their own tickets to avoid strong winds.' },
       { id: 'Penerbangan hanya tertunda sebentar sebelum cuaca kembali cerah.', en: 'Flights were only briefly delayed before the weather cleared.' },
     ],
-    ans: 1,
+    correctIndex: 1,
+    hasAudio: true,
+    hasRomanization: false,
   },
   {
+    id: 'p-t4-2',
     tier: 4,
+    skill: 'reading',
     ko: '요즘 업무가 밀려서 휴가는커녕 주말에도 제대로 쉬지 못하고 있다.',
     audio: '요즘 업무가 밀려서 휴가는커녕 주말에도 제대로 쉬지 못하고 있다.',
-    q: { id: 'Apa makna pola "-는커녕" dalam kalimat ini?', en: 'What does "-는커녕" convey in this sentence?' },
-    opts: [
+    prompt: { id: 'Apa makna pola "-는커녕" dalam kalimat ini?', en: 'What does "-는커녕" convey in this sentence?' },
+    options: [
       { id: 'Karena pekerjaan menumpuk, jangankan liburan, akhir pekan pun tidak bisa istirahat dengan layak.', en: 'Far from taking a vacation, they cannot even rest properly on weekends due to piled-up work.' },
       { id: 'Setelah menyelesaikan liburan, mereka mulai bekerja lembur di akhir pekan.', en: 'After finishing vacation, they started working overtime on weekends.' },
       { id: 'Mereka memilih mengambil cuti tambahan daripada beristirahat di akhir pekan.', en: 'They chose to take extra leave instead of resting on weekends.' },
       { id: 'Meskipun sibuk, mereka tetap berhasil pergi berlibur di akhir pekan.', en: 'Although busy, they still managed to go on vacation over the weekend.' },
     ],
-    ans: 0,
-  },
-  {
-    tier: 4,
-    ko: '온라인 소비가 급증한 반면 오프라인 매장의 매출은 뚜렷한 감소세를 보이고 있다.',
-    audio: '온라인 소비가 급증한 반면 오프라인 매장의 매출은 뚜렷한 감소세를 보이고 있다.',
-    q: { id: 'Hubungan apa yang ditunjukkan kalimat ini?', en: 'What relationship does this sentence describe?' },
-    opts: [
-      { id: 'Belanja daring dan toko fisik sama-sama mengalami kenaikan tajam.', en: 'Both online shopping and brick-and-mortar stores surged sharply.' },
-      { id: 'Penjualan daring menurun sementara toko fisik mulai pulih perlahan.', en: 'Online sales declined while physical stores slowly recovered.' },
-      { id: 'Sementara konsumsi daring melonjak tajam, penjualan toko fisik justru menunjukkan tren penurunan yang jelas.', en: 'Whereas online consumption surged, offline store sales are showing a clear downward trend.' },
-      { id: 'Penurunan belanja daring menyebabkan toko fisik terpaksa ditutup.', en: 'The drop in online consumption forced physical stores to close.' },
-    ],
-    ans: 2,
+    correctIndex: 0,
+    hasAudio: true,
+    hasRomanization: false,
   },
 ];
 
-type PlacementBand = 'starter' | 'basic' | 'beginner' | 'preint' | 'intermediate' | 'upper' | 'advanced';
+const TIER_TOTALS: Record<PlacementTier, number> = { 0: 2, 1: 3, 2: 3, 3: 2, 4: 2 };
 
-function computePlacement(tierScores: [number, number, number, number, number]): PlacementBand {
-  const [t0, t1, t2, t3, t4] = tierScores;
-  if (t0 < 2) return 'starter';       // Missed basic Hangul reading -> Start from Hangul
-  if (t1 < 2) return 'basic';         // Can read Hangul, needs A1 foundations
-  if (t2 < 2) return 'beginner';      // Solid A1, needs A2 connectors & honorifics
-  if (t3 < 2) return 'preint';        // Solid A2, needs B1 intermediate grammar
-  if (t4 < 2) return 'intermediate';  // Solid B1 (passed >=2/3 of Tier 3)
-  const lowerTotal = t0 + t1 + t2 + t3; // max 9
-  if (t4 === 3 && lowerTotal >= 8) return 'advanced'; // Must ace ALL 3 Tier-4 questions + >=8/9 lower
-  return 'upper';
-}
-
-function chapterForBand(track: Track, band: PlacementBand): number {
-  const levels = TRACK_LEVELS[track];
-  if (band === 'starter') return 1;
-  if (band === 'basic') return 3;
-  if (track === 'general') {
-    const idx = band === 'beginner' ? 1 : band === 'preint' ? 2 : band === 'intermediate' ? 3 : band === 'upper' ? 4 : 5;
-    return levels[idx]?.from ?? 1;
-  }
-  if (track === 'topik') {
-    const idx = band === 'beginner' ? 0 : band === 'preint' ? 1 : band === 'intermediate' ? 2 : band === 'upper' ? 3 : 4;
-    return levels[idx]?.from ?? 1;
-  }
-  // eps
-  const idx = band === 'beginner' ? 1 : band === 'preint' ? 2 : band === 'intermediate' ? 3 : band === 'upper' ? 4 : 5;
-  return levels[idx]?.from ?? 1;
-}
-
-const BAND_META: Record<PlacementBand, { label: G; sub: G; cefr: string }> = {
-  starter: {
+const TIER_RESULT_META: Record<PlacementTier, { label: G; sub: G; cefr: string }> = {
+  0: {
     cefr: 'Pre-A1',
     label: { id: 'Pemula Hangul (Starter)', en: 'Hangul Starter' },
-    sub: { id: 'Mulai dari huruf Hangul & bunyi dasar agar pondasimu kuat!', en: 'Start from Hangul letters & sounds to build a rock-solid foundation!' },
+    sub: { id: 'Mulai dari huruf Hangul & bunyi dasar agar pondasimu benar-benar kuat!', en: 'Start from Hangul letters & sounds to build a rock-solid foundation!' },
   },
-  basic: {
-    cefr: 'Pre-A1 → A1',
-    label: { id: 'Dasar · Bisa Baca Hangul', en: 'Basic · Hangul Reader' },
-    sub: { id: 'Kamu sudah bisa membaca Hangul! Ayo mulai dari kosakata & partikel dasar.', en: 'You can read Hangul! Let’s start with core vocabulary and basic particles.' },
-  },
-  beginner: {
+  1: {
     cefr: 'A1',
-    label: { id: 'Pemula (Beginner)', en: 'Beginner (A1)' },
-    sub: { id: 'Dasar Hangul & kalimat sederhana sudah oke — lanjut ke percakapan harian!', en: 'Basic Hangul and simple sentences look good — ready for everyday Korean!' },
+    label: { id: 'Dasar · Pemula (A1)', en: 'Basic · Beginner (A1)' },
+    sub: { id: 'Kamu sudah bisa membaca Hangul! Ayo kuasai kosakata, partikel & kalimat dasar.', en: 'You can read Hangul! Let’s master core vocabulary, particles, and everyday sentences.' },
   },
-  preint: {
+  2: {
     cefr: 'A2',
-    label: { id: 'Pra-Menengah (Pre-Intermediate)', en: 'Pre-Intermediate (A2)' },
-    sub: { id: 'Tata bahasa dasar & honorifik sudah cukup baik — ayo tingkatkan ke kalimat penghubung!', en: 'Solid basics & honorifics — ready for connectors, plans, and longer conversations!' },
+    label: { id: 'Pra-Menengah (A2)', en: 'Pre-Intermediate (A2)' },
+    sub: { id: 'Dasar & honorifik sudah kuat — lanjut ke penghubung kalimat dan percakapan nyata!', en: 'Solid foundations & honorifics — ready for connectors and real daily conversations!' },
   },
-  intermediate: {
+  3: {
     cefr: 'B1',
-    label: { id: 'Menengah (Intermediate)', en: 'Intermediate (B1)' },
-    sub: { id: 'Pemahaman kutipan & nuansa menengah bagus — siap masuk percakapan alami!', en: 'Strong grasp of intermediate grammar & nuance — ready for natural Korean!' },
+    label: { id: 'Menengah (B1)', en: 'Intermediate (B1)' },
+    sub: { id: 'Kutipan tidak langsung & nuansa menengah sudah mantap — siap masuk diskusi alami!', en: 'Strong grasp of indirect speech & intermediate nuance — ready for natural Korean!' },
   },
-  upper: {
-    cefr: 'B2',
-    label: { id: 'Menengah Atas (Upper-Intermediate)', en: 'Upper-Intermediate (B2)' },
-    sub: { id: 'Kemampuan bahasa Koreamu tinggi — siap masuk berita, opini & idiom!', en: 'Strong Korean proficiency — ready for news, opinions, and natural idioms!' },
-  },
-  advanced: {
-    cefr: 'C1',
-    label: { id: 'Mahir (Advanced)', en: 'Advanced (C1)' },
-    sub: { id: 'Luar biasa! Kamu lulus semua tingkat termasuk berita & nuansa tingkat lanjut.', en: 'Impressive! You aced every tier including formal news and advanced nuances.' },
+  4: {
+    cefr: 'B2–C1',
+    label: { id: 'Menengah Atas · Mahir (B2–C1)', en: 'Upper-Intermediate · Advanced (B2–C1)' },
+    sub: { id: 'Luar biasa! Kamu lulus semua tahap termasuk berita & tata bahasa tingkat lanjut.', en: 'Impressive! You passed every strict tier including news and advanced Korean.' },
   },
 };
 
-const TIER_TAGS: Record<PlacementQ['tier'], G> = {
-  0: { id: 'Tahap 1 · Membaca Hangul', en: 'Tier 1 · Hangul Reading' },
+const TIER_TAGS: Record<PlacementTier, G> = {
+  0: { id: 'Tahap 1 · Membaca Hangul (Pre-A1)', en: 'Tier 1 · Hangul Decoding (Pre-A1)' },
   1: { id: 'Tahap 2 · Tata Bahasa Dasar (A1)', en: 'Tier 2 · Beginner Grammar (A1)' },
   2: { id: 'Tahap 3 · Pra-Menengah (A2)', en: 'Tier 3 · Pre-Intermediate (A2)' },
   3: { id: 'Tahap 4 · Menengah (B1)', en: 'Tier 4 · Intermediate (B1)' },
@@ -486,50 +492,98 @@ export function LevelTestScreen() {
   const nav = useNav();
   const nl = s.nl;
   const [i, setI] = useState(0);
-  const [answered, setAnswered] = useState(0);
-  const [tierScores, setTierScores] = useState<[number, number, number, number, number]>([0, 0, 0, 0, 0]);
+  const [history, setHistory] = useState<PlacementHistoryItem[]>([]);
   const [picked, setPicked] = useState<number | null>(null);
   const [finished, setFinished] = useState(false);
 
   const done = finished || i >= PLACEMENT_QS.length;
-  const band = computePlacement(tierScores);
-  const placedChapter = chapterForBand(s.track, band);
-  const meta = BAND_META[band];
-  const totalCorrect = tierScores.reduce((a, b) => a + b, 0);
+  const result = evaluatePlacement(history, DEFAULT_PLACEMENT_POLICY);
+  const meta = TIER_RESULT_META[result.assignedTier];
+  const totalCorrect = history.filter((h) => h.outcome === 'CORRECT').length;
+  const totalSkipped = history.filter((h) => h.outcome === 'SKIPPED').length;
+
+  const commitPlacement = (startChapter: number, fastTrackUsed = false) => {
+    setTrackChapter(s.track, startChapter);
+    setSub({ activeTrack: s.track });
+    set({
+      onboarded: true,
+      placement: {
+        version: 'v2-strict-gate',
+        assignedTier: result.assignedTier,
+        startChapter,
+        confidence: result.confidence,
+        skipRatio: result.skipRatio,
+        reason: result.reason,
+        completedAt: new Date().toISOString(),
+        fastTrackUsed,
+      },
+    });
+    nav.reset({ name: 'tabs', tab: 'learn' });
+  };
 
   if (done) {
+    const confidenceLabel =
+      result.confidence === 'HIGH'
+        ? (nl === 'id' ? 'Akurasi Tinggi' : 'High Confidence')
+        : result.confidence === 'MEDIUM'
+          ? (nl === 'id' ? 'Akurasi Sedang' : 'Medium Confidence')
+          : (nl === 'id' ? 'Mulai Konservatif' : 'Conservative Start');
+    const fastTrackTier = Math.min(4, result.assignedTier + 1) as PlacementTier;
+    const fastTrackChapter = DEFAULT_PLACEMENT_POLICY.tierToStartChapter[fastTrackTier];
+
     return (
       <Screen>
         <View style={{ flex: 1, padding: 24, justifyContent: 'center', alignItems: 'center' }}>
-          <Mascot k="tiger_main" width={182} />
-          <View style={{ backgroundColor: C.skySoft, borderRadius: 999, paddingHorizontal: 12, paddingVertical: 4, marginTop: 14 }}>
-            <Text style={{ fontSize: 12, fontWeight: '800', color: C.skyDark }}>
-              {nl === 'id' ? 'HASIL TES LEVEL' : 'PLACEMENT RESULT'} · {meta.cefr}
-            </Text>
+          <Mascot k="tiger_main" width={178} />
+          <View style={{ flexDirection: 'row', gap: 6, marginTop: 14, flexWrap: 'wrap', justifyContent: 'center' }}>
+            <View style={{ backgroundColor: C.skySoft, borderRadius: 999, paddingHorizontal: 12, paddingVertical: 4 }}>
+              <Text style={{ fontSize: 12, fontWeight: '800', color: C.skyDark }}>
+                {nl === 'id' ? 'HASIL TES LEVEL' : 'PLACEMENT RESULT'} · {meta.cefr}
+              </Text>
+            </View>
+            <View style={{ backgroundColor: '#F1F5F9', borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4 }}>
+              <Text style={{ fontSize: 11.5, fontWeight: '700', color: C.sub }}>{confidenceLabel}</Text>
+            </View>
           </View>
-          <Text style={{ fontSize: 27, fontWeight: '900', color: C.text, marginTop: 8, textAlign: 'center' }}>
+          <Text style={{ fontSize: 26, fontWeight: '900', color: C.text, marginTop: 8, textAlign: 'center' }}>
             {meta.label[nl]}
           </Text>
           <Text style={{ fontSize: 14.5, color: C.sub, marginTop: 8, textAlign: 'center', lineHeight: 22 }}>
             {meta.sub[nl]}
           </Text>
-          <Text style={{ fontSize: 12.5, color: C.muted, marginTop: 8, fontWeight: '700' }}>
+          <Text style={{ fontSize: 12.5, color: C.muted, marginTop: 8, fontWeight: '700', textAlign: 'center' }}>
             {nl === 'id'
-              ? `Benar ${totalCorrect}/${answered} soal · Jalur ${TRACK_META[s.track].name.id}${isAdmin ? ` (Bab ${placedChapter})` : ''}`
-              : `${totalCorrect}/${answered} correct · ${TRACK_META[s.track].name.en}${isAdmin ? ` (Ch. ${placedChapter})` : ''}`}
+              ? `Benar ${totalCorrect}/${history.length}${totalSkipped ? ` · Lewati ${totalSkipped}` : ''} · ${TRACK_META[s.track].name.id}${isAdmin ? ` (Bab ${result.startChapter})` : ''}`
+              : `${totalCorrect}/${history.length} correct${totalSkipped ? ` · ${totalSkipped} skipped` : ''} · ${TRACK_META[s.track].name.en}${isAdmin ? ` (Ch. ${result.startChapter})` : ''}`}
           </Text>
           <CTA
             label={tr('startLearning', nl)}
-            style={{ width: '100%', marginTop: 26 }}
-            onPress={() => {
-              setTrackChapter(s.track, placedChapter);
-              setSub({ activeTrack: s.track });
-              set({ onboarded: true });
-              nav.reset({ name: 'tabs', tab: 'learn' });
-            }}
+            style={{ width: '100%', marginTop: 24 }}
+            onPress={() => commitPlacement(result.startChapter, false)}
           />
-          <Tap onPress={nav.back} style={{ marginTop: 14, paddingVertical: 8 }}>
-            <Text style={{ fontSize: 13.5, fontWeight: '700', color: C.skyDark }}>
+          {result.canFastTrack ? (
+            <Tap
+              onPress={() => commitPlacement(fastTrackChapter, true)}
+              style={{
+                width: '100%',
+                marginTop: 10,
+                paddingVertical: 12,
+                borderRadius: 14,
+                borderWidth: 1.5,
+                borderColor: C.skyPastel,
+                backgroundColor: C.skySoft,
+                alignItems: 'center',
+              }}
+            >
+              <Text style={{ fontSize: 13.5, fontWeight: '800', color: C.skyDark }}>
+                ⚡ {nl === 'id'
+                  ? `Fast-Track: Coba 1 Tingkat Lebih Tinggi (${TIER_RESULT_META[fastTrackTier].cefr})`
+                  : `Fast-Track: Try 1 Level Higher (${TIER_RESULT_META[fastTrackTier].cefr})`}
+              </Text>
+            </Tap>
+          ) : null}
+          <Tap onPress={nav.back} style={{ marginTop: 12, paddingVertical: 8 }}>
+            <Text style={{ fontSize: 13.5, fontWeight: '700', color: C.sub }}>
               {nl === 'id' ? 'Atau pilih level secara manual' : 'Or pick my starting level manually'}
             </Text>
           </Tap>
@@ -540,33 +594,27 @@ export function LevelTestScreen() {
 
   const q = PLACEMENT_QS[i];
 
-  const recordAnswer = (idx: number | null) => {
+  const recordOutcome = (idx: number | null) => {
     if (picked !== null) return;
     setPicked(idx ?? -1);
-    const ok = idx !== null && idx === q.ans;
-    playSfx(ok ? 'correct' : 'wrong', s.sound);
+    const outcome: AnswerOutcome = idx === null ? 'SKIPPED' : idx === q.correctIndex ? 'CORRECT' : 'WRONG';
+    playSfx(outcome === 'CORRECT' ? 'correct' : 'wrong', s.sound);
 
-    const nextScores: [number, number, number, number, number] = [...tierScores] as [number, number, number, number, number];
-    if (ok) nextScores[q.tier] += 1;
-    setTierScores(nextScores);
-    setAnswered((a) => a + 1);
+    const nextHistory: PlacementHistoryItem[] = [...history, { q, outcome }];
+    setHistory(nextHistory);
 
-    // Adaptive early stop at the end of each tier so beginners aren't forced to guess advanced TOPIK II items
     const nextIdx = i + 1;
-    const endOfTier = nextIdx >= PLACEMENT_QS.length || PLACEMENT_QS[nextIdx].tier !== q.tier;
-    let shouldStop = nextIdx >= PLACEMENT_QS.length;
-    if (endOfTier && !shouldStop) {
-      if (q.tier === 0 && nextScores[0] < 2) shouldStop = true; // Missed Hangul reading -> Starter
-      else if (q.tier === 1 && nextScores[1] < 2) shouldStop = true; // Needs A1 basics -> Basic
-      else if (q.tier === 2 && nextScores[2] < 2) shouldStop = true; // Needs A2 -> Beginner
-      else if (q.tier === 3 && nextScores[3] < 2) shouldStop = true; // Needs B1 -> Pre-Intermediate
-    }
+    const isLastQ = nextIdx >= PLACEMENT_QS.length;
+    const isEndOfTier = isLastQ || PLACEMENT_QS[nextIdx].tier !== q.tier;
+    const earlyStop =
+      isLastQ ||
+      shouldEarlyStopAfterStep(nextHistory, q.tier, TIER_TOTALS[q.tier], isEndOfTier, DEFAULT_PLACEMENT_POLICY);
 
     setTimeout(() => {
       setPicked(null);
-      if (shouldStop) setFinished(true);
+      if (earlyStop) setFinished(true);
       else setI(nextIdx);
-    }, 550);
+    }, 520);
   };
 
   return (
@@ -586,7 +634,7 @@ export function LevelTestScreen() {
           <Mascot k="tiger_peek" width={205} />
         </View>
         <Card style={{ padding: 22, alignItems: 'center', marginBottom: 16 }}>
-          <Text style={{ fontSize: 14, fontWeight: '700', color: C.sub, textAlign: 'center' }}>{q.q[nl]}</Text>
+          <Text style={{ fontSize: 14, fontWeight: '700', color: C.sub, textAlign: 'center' }}>{q.prompt[nl]}</Text>
           <Text
             style={{
               fontSize: q.ko.length <= 4 ? 40 : q.ko.length <= 24 ? 22 : 18.5,
@@ -599,23 +647,23 @@ export function LevelTestScreen() {
           >
             {q.ko}
           </Text>
-          {q.audio ? (
+          {q.hasAudio && q.audio ? (
             <View style={{ marginTop: 12 }}>
               <SpeakerBtn size={42} onPress={() => sayKorean(q.audio!)} />
             </View>
           ) : null}
         </Card>
-        {q.opts.map((o, idx) => (
+        {q.options.map((o, idx) => (
           <Option
             key={idx}
             n={idx + 1}
             title={o[nl]}
-            onPress={() => recordAnswer(idx)}
-            state={picked === null ? 'idle' : idx === q.ans ? 'correct' : idx === picked ? 'wrong' : 'dim'}
+            onPress={() => recordOutcome(idx)}
+            state={picked === null ? 'idle' : idx === q.correctIndex ? 'correct' : idx === picked ? 'wrong' : 'dim'}
           />
         ))}
         <Tap
-          onPress={() => recordAnswer(null)}
+          onPress={() => recordOutcome(null)}
           style={{
             marginTop: 6,
             paddingVertical: 12,

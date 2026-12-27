@@ -17,6 +17,7 @@ import {
 } from './lib/accessControl';
 import { firestoreDb } from './lib/firebase';
 import type { Certificate, ChapterGateState, NL, Track } from './types';
+import type { PlacementAuditRecord } from './types/placement';
 
 export type State = {
   nl: NL;
@@ -48,6 +49,8 @@ export type State = {
   chapterGates: Record<string, ChapterGateState>;
   /** Recent Chapter Test ★ 20-Q signatures keyed by `${track}:${ch}` so retakes across reloads stay brand new */
   chapterTestPrevSigs: Record<string, string[]>;
+  /** Strict Placement Test v2 audit record (assigned tier, start chapter, confidence, skip ratio) */
+  placement: PlacementAuditRecord | null;
   /** Tryout mock best scores (`TOPIK I:1` -> 85) */
   mockDone: Record<string, number>;
   /** Completed Hangul groups (0..5) */
@@ -78,6 +81,7 @@ const initial: State = {
   wordMissCounts: {},
   chapterGates: {},
   chapterTestPrevSigs: {},
+  placement: null,
   mockDone: {},
   hangulDone: [],
   certificates: [],
@@ -135,6 +139,7 @@ function mergeState(raw: Partial<State>): State {
     wordMissCounts: { ...(raw.wordMissCounts ?? {}) },
     chapterGates: { ...(raw.chapterGates ?? {}) },
     chapterTestPrevSigs: { ...(raw.chapterTestPrevSigs ?? {}) },
+    placement: raw.placement ?? null,
     sub: { ...defaultSubscription(), ...(raw.sub ?? {}) },
   };
 }
