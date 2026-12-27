@@ -417,7 +417,7 @@ function KDramaMatchBoard({
 
   const rows = Math.max(1, pairs.length);
   const gap = 12;
-  const cardH = Math.max(106, Math.floor((height - 235 - (rows - 1) * gap) / rows));
+  const cardH = Math.max(92, Math.min(126, Math.floor((height - 250 - (rows - 1) * gap) / rows)));
 
   const pickRight = (idx: number) => {
     const p = pairs[idx];

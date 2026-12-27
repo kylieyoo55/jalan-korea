@@ -8,8 +8,8 @@ import type { DramaExpr, DramaLine, DramaScene, G, Look, NL } from '../types';
 import part1Data from './kdrama/part1.json';
 import part2Data from './kdrama/part2.json';
 
-export const KDRAMA_QUIZ_SIZE = 8;
-export const KDRAMA_MAX_WRONG = 2;
+export const KDRAMA_QUIZ_SIZE = 10;
+export const KDRAMA_MAX_WRONG = 3;
 export const KDRAMA_GROUP_SIZE = 10;
 
 export const LOOK_VOICE: Record<Look, Voice> = {
@@ -54,6 +54,77 @@ const ALL_RAW_EPS: RawEp[] = [
   ...(part1Data as unknown as RawEp[]),
   ...(part2Data as unknown as RawEp[]),
 ];
+
+function splitSentences(text: string): string[] {
+  return text
+    .split(/(?<=[.?!])\s+/)
+    .map((x) => x.trim())
+    .filter(Boolean);
+}
+
+/** Splits multi-sentence dialogue lines into aligned short 1-sentence chunks (half or quarter length). */
+function extractShortChunks(
+  lines: ['A' | 'B', string, string, string][],
+): { who: 'A' | 'B'; ko: string; id: string; en: string }[] {
+  const out: { who: 'A' | 'B'; ko: string; id: string; en: string }[] = [];
+  const seen = new Set<string>();
+  const push = (who: 'A' | 'B', ko: string, id: string, en: string) => {
+    const k = ko.trim();
+    if (!k || seen.has(k)) return;
+    seen.add(k);
+    out.push({ who, ko: k, id: id.trim(), en: en.trim() });
+  };
+  for (const [who, ko, id, en] of lines) {
+    const koParts = splitSentences(ko);
+    const idParts = splitSentences(id);
+    const enParts = splitSentences(en);
+    if (koParts.length > 1 && koParts.length === idParts.length && koParts.length === enParts.length) {
+      for (let i = 0; i < koParts.length; i++) {
+        push(who, koParts[i], idParts[i], enParts[i]);
+      }
+    } else if (koParts.length > 1) {
+      // Fallback if punctuation counts differ slightly: pick the first short sentence only if both sides have >=2 parts
+      if (idParts.length >= 2 && enParts.length >= 2) {
+        push(who, koParts[0], idParts[0], enParts[0]);
+        push(who, koParts[koParts.length - 1], idParts[idParts.length - 1], enParts[enParts.length - 1]);
+      } else {
+        push(who, ko, id, en);
+      }
+    } else {
+      push(who, ko, id, en);
+    }
+  }
+  return out;
+}
+
+/** Keeps a partner cue crisp by trimming multi-sentence prompts to the core final sentence when long. */
+function concisePartnerLine(text: string): string {
+  const trimmed = text.trim();
+  if (trimmed.length <= 24) return trimmed;
+  const parts = splitSentences(trimmed);
+  if (parts.length <= 1) return trimmed;
+  const last = parts[parts.length - 1];
+  return last.length >= 6 ? last : trimmed;
+}
+
+/** Keeps a reply choice short when it has two long sentences. */
+function conciseReplyChoice(text: string): string {
+  const trimmed = text.trim();
+  if (trimmed.length <= 26) return trimmed;
+  const parts = splitSentences(trimmed);
+  if (parts.length <= 1) return trimmed;
+  const last = parts[parts.length - 1];
+  const first = parts[0];
+  return last.length >= 9 ? last : first.length >= 8 ? first : trimmed;
+}
+
+/** Shortens verbose slash-separated glosses for crisp match cards. */
+function conciseMeaning(text: string): string {
+  const t = text.trim();
+  if (t.length <= 34) return t;
+  if (t.includes(' / ')) return t.split(' / ')[0].trim();
+  return t;
+}
 
 function buildScene(raw: RawEp, epNo: number): DramaScene {
   const grp = KDRAMA_GROUPS[raw.g];
@@ -103,15 +174,15 @@ function buildScene(raw: RawEp, epNo: number): DramaScene {
     },
   }));
 
-  // Story comprehension question strictly uses ONLY lines from THIS episode!
-  const targetIdx = raw.lines.length > 1 ? 1 : 0;
-  const targetLine = raw.lines[targetIdx];
-  const otherSameEpLines = raw.lines.filter((_, idx) => idx !== targetIdx);
-  const storyOpts: G[] = [{ id: targetLine[2], en: targetLine[3] }];
-  for (const ol of otherSameEpLines) {
+  // Story comprehension question strictly uses SHORT single-sentence chunks from THIS episode!
+  const shortChunks = extractShortChunks(raw.lines).sort((a, b) => a.ko.length - b.ko.length);
+  const targetChunk = shortChunks.find((c) => c.ko.length >= 7) ?? shortChunks[0];
+  const storyOpts: G[] = [{ id: targetChunk.id, en: targetChunk.en }];
+  for (const ch of shortChunks) {
     if (storyOpts.length >= 4) break;
-    if (!storyOpts.some((o) => o.en === ol[3] || o.id === ol[2])) {
-      storyOpts.push({ id: ol[2], en: ol[3] });
+    if (ch.ko === targetChunk.ko) continue;
+    if (!storyOpts.some((o) => o.en === ch.en || o.id === ch.id)) {
+      storyOpts.push({ id: ch.id, en: ch.en });
     }
   }
   for (const ex of raw.expr) {
@@ -137,8 +208,8 @@ function buildScene(raw: RawEp, epNo: number): DramaScene {
     vocab,
     storyQ: {
       q: {
-        id: `Apa arti kalimat "${targetLine[1]}" dalam dialog ini?`,
-        en: `What does "${targetLine[1]}" mean in this dialogue?`,
+        id: `Apa arti "${targetChunk.ko}"?`,
+        en: `What does "${targetChunk.ko}" mean?`,
       },
       opts: storyOpts,
     },
@@ -208,34 +279,45 @@ export type DramaQuizItem =
     };
 
 /**
- * Builds an 8-step K-Drama quiz STRICTLY isolated to the current episode `sc`:
- * - ZERO lines, words, or distractors from any other episode.
- * - 3 Word-Card Match Games (3 or 4 pairs each, strictly from this episode's lines, expressions, and vocab)
- * - 2 Block-Building Games (from this episode's expressions)
- * - 3 Focused Choice Questions (reply, dialogue meaning, and listening — all from this episode)
+ * Builds a snappy 10-step K-Drama quiz STRICTLY isolated to the current episode `sc`:
+ * - Every multi-sentence dialogue line is cut into short 1-sentence chunks (half/quarter length).
+ * - 4 Fast Card-Match Games (vocab, key expressions, short split chunks, & remaining vocab/phrases)
+ * - 2 Short Block-Building Games (from this episode's short expressions)
+ * - 4 Crisp Single-Phrase / Short-Sentence Choices (vocab, short meaning, short listening, concise reply)
  */
 export function buildKDramaQuiz(sc: DramaScene, nl: NL): DramaQuizItem[] {
   const voiceA = LOOK_VOICE[sc.cast.A.look];
   const voiceB = LOOK_VOICE[sc.cast.B.look];
 
-  // 1. Episode-only dialogue pairs (4 pairs, or 3 if shorter)
-  const dialoguePairs: DramaMatchPair[] = [];
-  const seenDialogue = new Set<string>();
-  for (const l of sc.lines) {
-    const k = l.ko.trim();
-    if (!k || seenDialogue.has(k)) continue;
-    seenDialogue.add(k);
-    dialoguePairs.push({
-      left: l.m[nl],
-      right: k,
-      rom: l.rom,
-      audio: k,
-      voice: LOOK_VOICE[sc.cast[l.who].look],
-    });
-  }
-  const match1Pairs = shuffle(dialoguePairs).slice(0, dialoguePairs.length >= 4 ? 4 : 3);
+  // Split every long multi-sentence dialogue line into crisp single-sentence chunks
+  const rawTuples: ['A' | 'B', string, string, string][] = sc.lines.map((l) => [l.who, l.ko, l.m.id, l.m.en]);
+  const shortChunks = extractShortChunks(rawTuples)
+    .map((c) => ({
+      who: c.who,
+      ko: c.ko,
+      rom: romanizeKorean(c.ko),
+      m: { id: c.id, en: c.en } as G,
+      voice: LOOK_VOICE[sc.cast[c.who].look],
+    }))
+    .sort((a, b) => a.ko.length - b.ko.length);
 
-  // 2. Episode-only Textbook ↔ Real Korean pairs (3 pairs directly from sc.expr)
+  // Build crisp vocab pair pool (6 short words per episode)
+  const allVocabPairs: DramaMatchPair[] = [];
+  const seenVocab = new Set<string>();
+  (sc.vocab ?? []).forEach((v, idx) => {
+    const k = v.ko.trim();
+    if (!k || seenVocab.has(k)) return;
+    seenVocab.add(k);
+    allVocabPairs.push({
+      left: conciseMeaning(v.m[nl]),
+      right: k,
+      rom: v.rom,
+      audio: k,
+      voice: idx % 2 === 0 ? voiceA : voiceB,
+    });
+  });
+
+  // Build crisp expression pairs (short meaning ONLY on the left — never cramped 2-line walls!)
   const exprPairs: DramaMatchPair[] = [];
   const seenExpr = new Set<string>();
   sc.expr.forEach((e, idx) => {
@@ -243,52 +325,62 @@ export function buildKDramaQuiz(sc: DramaScene, nl: NL): DramaQuizItem[] {
     if (!k || seenExpr.has(k)) return;
     seenExpr.add(k);
     exprPairs.push({
-      left: `${e.book}\n(${e.m[nl]})`,
+      left: conciseMeaning(e.m[nl]),
       right: k,
       rom: e.rom,
       audio: k,
       voice: idx % 2 === 0 ? voiceA : voiceB,
     });
   });
-  // If an episode ever had <3 expressions, top up ONLY from this episode's own dialogue lines (never other episodes!)
-  if (exprPairs.length < 3) {
-    for (const dp of dialoguePairs) {
-      if (exprPairs.length >= 3) break;
-      if (!seenExpr.has(dp.right)) {
-        seenExpr.add(dp.right);
-        exprPairs.push(dp);
-      }
-    }
-  }
-  const match2Pairs = exprPairs.slice(0, exprPairs.length >= 4 ? 4 : 3);
 
-  // 3. Episode-only vocabulary pairs (3 or 4 pairs strictly from sc.vocab / sc.expr)
-  const vocabPairs: DramaMatchPair[] = [];
-  const seenVocab = new Set<string>();
-  (sc.vocab ?? []).forEach((v, idx) => {
-    const k = v.ko.trim();
-    if (!k || seenVocab.has(k)) return;
-    seenVocab.add(k);
-    vocabPairs.push({
-      left: v.m[nl],
-      right: k,
-      rom: v.rom,
-      audio: k,
-      voice: idx % 2 === 0 ? voiceA : voiceB,
+  // Build crisp short split-sentence chunk pairs (half/quarter of the long dialogue lines!)
+  const chunkPairs: DramaMatchPair[] = [];
+  const seenChunk = new Set<string>();
+  for (const ch of shortChunks) {
+    if (seenChunk.has(ch.ko)) continue;
+    seenChunk.add(ch.ko);
+    chunkPairs.push({
+      left: ch.m[nl],
+      right: ch.ko,
+      rom: ch.rom,
+      audio: ch.ko,
+      voice: ch.voice,
     });
-  });
-  if (vocabPairs.length < 3) {
-    for (const e of sc.expr) {
-      if (vocabPairs.length >= 3) break;
-      if (!seenVocab.has(e.real)) {
-        seenVocab.add(e.real);
-        vocabPairs.push({ left: e.m[nl], right: e.real, rom: e.rom, audio: e.real, voice: voiceA });
-      }
+  }
+
+  // Split vocab cleanly into two 3-pair fast match boards so every single word gets card-matched
+  const shuffledVocab = shuffle(allVocabPairs);
+  const match1Pairs = shuffledVocab.slice(0, Math.min(3, shuffledVocab.length));
+  const vocabRest = shuffledVocab.slice(3, 6);
+
+  // Match 2: Key real expressions (3 crisp pairs)
+  const match2Pairs = [...exprPairs];
+  for (const cp of chunkPairs) {
+    if (match2Pairs.length >= 3) break;
+    if (!match2Pairs.some((p) => p.right === cp.right)) match2Pairs.push(cp);
+  }
+
+  // Match 3: Shortest split dialogue chunks (3 crisp single-sentence pairs, excluding duplicates from expr)
+  const match3Pairs = chunkPairs.filter((cp) => !match2Pairs.some((p) => p.right === cp.right)).slice(0, 3);
+  for (const cp of chunkPairs) {
+    if (match3Pairs.length >= 3) break;
+    if (!match3Pairs.some((p) => p.right === cp.right)) match3Pairs.push(cp);
+  }
+
+  // Match 4: Remaining 3 vocab words (topped up with extra short chunks if <3)
+  const match4Pairs = [...vocabRest];
+  for (const cp of chunkPairs) {
+    if (match4Pairs.length >= 3) break;
+    if (!match4Pairs.some((p) => p.right === cp.right) && !match3Pairs.some((p) => p.right === cp.right)) {
+      match4Pairs.push(cp);
     }
   }
-  const match3Pairs = shuffle(vocabPairs).slice(0, vocabPairs.length >= 4 ? 4 : 3);
+  for (const ep of exprPairs) {
+    if (match4Pairs.length >= 3) break;
+    if (!match4Pairs.some((p) => p.right === ep.right)) match4Pairs.push(ep);
+  }
 
-  // Collect Korean word tokens strictly from THIS episode for natural block-builder distractors
+  // Collect short Korean word tokens strictly from THIS episode for block-builder distractors
   const epWordTokens = Array.from(
     new Set(
       sc.lines
@@ -313,8 +405,8 @@ export function buildKDramaQuiz(sc: DramaScene, nl: NL): DramaQuizItem[] {
       kind: 'build',
       id,
       prompt: {
-        id: useChars ? 'Susun blok huruf untuk melengkapi kata ini!' : 'Susun blok kata untuk melengkapi ungkapan dialog ini!',
-        en: useChars ? 'Arrange the blocks to complete this word!' : 'Arrange the blocks to build this expression from the dialogue!',
+        id: useChars ? 'Susun blok huruf menjadi kata ini!' : 'Susun blok kata singkat ini!',
+        en: useChars ? 'Arrange the blocks to build this word!' : 'Arrange the blocks to build this short phrase!',
       },
       meaning: m,
       answer,
@@ -328,73 +420,104 @@ export function buildKDramaQuiz(sc: DramaScene, nl: NL): DramaQuizItem[] {
 
   const match1: DramaQuizItem = {
     kind: 'match',
-    id: 'match-1-dialogue',
+    id: 'match-1-vocab',
     prompt: {
-      id: 'Kartu Cocok 1 · Pasangkan kalimat dialog ini dengan artinya',
-      en: 'Word Match 1 · Match lines from this dialogue with their meaning',
+      id: 'Kartu Cocok 1 · Pasangkan kata kunci singkat',
+      en: 'Card Match 1 · Match short key words',
     },
-    pairs: match1Pairs,
+    pairs: match1Pairs.length >= 2 ? match1Pairs : match2Pairs,
   };
 
   const match2: DramaQuizItem = {
     kind: 'match',
-    id: 'match-2-real',
+    id: 'match-2-expr',
     prompt: {
-      id: 'Kartu Cocok 2 · Bahasa buku ↔ Ungkapan alami di dialog ini',
-      en: 'Word Match 2 · Textbook Korean ↔ Natural expressions from this dialogue',
+      id: 'Kartu Cocok 2 · Pasangkan ungkapan inti dialog',
+      en: 'Card Match 2 · Match key expressions',
     },
-    pairs: match2Pairs,
+    pairs: match2Pairs.slice(0, 3),
   };
 
   const match3: DramaQuizItem = {
     kind: 'match',
-    id: 'match-3-vocab',
+    id: 'match-3-chunks',
     prompt: {
-      id: 'Kartu Cocok 3 · Kosakata penting dari dialog ini',
-      en: 'Word Match 3 · Key words & phrases from this dialogue',
+      id: 'Kartu Cocok 3 · Potongan kalimat singkat dari dialog',
+      en: 'Card Match 3 · Match short dialogue clips',
     },
-    pairs: match3Pairs,
+    pairs: match3Pairs.slice(0, 3),
   };
 
-  const b0 = sc.expr[0];
-  const b1 = sc.expr[1] ?? sc.expr[0];
-  const build1 = makeBuild('build-1', b0.real, b0.m, voiceA);
-  const build2 = makeBuild('build-2', b1.real, b1.m, voiceB);
+  const match4: DramaQuizItem = {
+    kind: 'match',
+    id: 'match-4-vocab2',
+    prompt: {
+      id: 'Kartu Cocok 4 · Kosakata & frasa penting lainnya',
+      en: 'Card Match 4 · More key words & phrases',
+    },
+    pairs: match4Pairs.slice(0, 3),
+  };
 
-  // Choice 1: Natural reply inside this dialogue
-  const partnerLine = sc.lines.find((l) => l.ko === sc.replyQ.partner);
-  const partnerVoice = partnerLine ? LOOK_VOICE[sc.cast[partnerLine.who].look] : voiceA;
-  const rSh = shuffleOptions(sc.replyQ.opts.map((t) => ({ title: t, sub: romanizeKorean(t) })), 0);
-  const replyQ: DramaQuizItem = {
+  // Choice 1: Fast short vocab check (1-word Korean -> 4 crisp short meanings!)
+  const vocabList = sc.vocab ?? [];
+  const targetVocab = vocabList[0] ?? { ko: sc.expr[0].real, rom: sc.expr[0].rom, m: sc.expr[0].m };
+  const vocabDistractors: string[] = [conciseMeaning(targetVocab.m[nl])];
+  for (const v of shuffle(vocabList.slice(1))) {
+    if (vocabDistractors.length >= 4) break;
+    const cm = conciseMeaning(v.m[nl]);
+    if (!vocabDistractors.includes(cm)) vocabDistractors.push(cm);
+  }
+  for (const e of sc.expr) {
+    if (vocabDistractors.length >= 4) break;
+    const cm = conciseMeaning(e.m[nl]);
+    if (!vocabDistractors.includes(cm)) vocabDistractors.push(cm);
+  }
+  const vocabSh = shuffleOptions(vocabDistractors.map((t) => ({ title: t })), 0);
+  const vocabChoiceQ: DramaQuizItem = {
     kind: 'choice',
-    id: 'reply',
-    prompt: {
-      id: `Lawan bicara berkata: "${sc.replyQ.partner}" — balasan paling alami?`,
-      en: `They say: "${sc.replyQ.partner}" — most natural reply?`,
-    },
-    audio: sc.replyQ.partner,
-    voice: partnerVoice,
-    options: rSh.options,
-    answer: rSh.answer,
+    id: 'choice-vocab',
+    prompt: { id: 'Apa arti kata singkat ini?', en: 'What does this word mean?' },
+    ko: targetVocab.ko,
+    rom: targetVocab.rom,
+    audio: targetVocab.ko,
+    voice: voiceA,
+    options: vocabSh.options,
+    answer: vocabSh.answer,
   };
 
-  // Choice 2: Dialogue meaning comprehension (strictly from THIS episode)
-  const sSh = shuffleOptions(sc.storyQ.opts.map((o) => ({ title: o[nl] })), 0);
+  // Choice 2: Short single-sentence dialogue meaning check (NEVER long 2-3 sentence paragraphs!)
+  const storyChunk = shortChunks.find((c) => c.ko.length >= 6 && c.ko.length <= 22) ?? shortChunks[0];
+  const storyChoices: string[] = [storyChunk.m[nl]];
+  for (const ch of shuffle(shortChunks.filter((c) => c.ko !== storyChunk.ko))) {
+    if (storyChoices.length >= 4) break;
+    if (!storyChoices.includes(ch.m[nl])) storyChoices.push(ch.m[nl]);
+  }
+  for (const e of sc.expr) {
+    if (storyChoices.length >= 4) break;
+    if (!storyChoices.includes(e.m[nl])) storyChoices.push(e.m[nl]);
+  }
+  const storySh = shuffleOptions(storyChoices.map((t) => ({ title: t })), 0);
   const storyQ: DramaQuizItem = {
     kind: 'choice',
-    id: 'story',
-    prompt: sc.storyQ.q,
-    options: sSh.options,
-    answer: sSh.answer,
+    id: 'story-short',
+    prompt: { id: 'Apa arti kalimat singkat ini?', en: 'What does this short line mean?' },
+    ko: storyChunk.ko,
+    rom: storyChunk.rom,
+    audio: storyChunk.ko,
+    voice: storyChunk.voice,
+    options: storySh.options,
+    answer: storySh.answer,
   };
 
-  // Choice 3: Listening comprehension (plays a line from THIS episode, ALL choices strictly from THIS episode!)
-  const listenIdx = sc.lines.length >= 4 ? 3 : sc.lines.length - 1;
-  const targetLine = sc.lines[listenIdx];
-  const listenChoices: string[] = [targetLine.m[nl]];
-  for (const l of shuffle(sc.lines.filter((_, idx) => idx !== listenIdx))) {
+  // Choice 3: Short listening check (plays ONE short split sentence -> 4 crisp short meanings!)
+  const listenChunk =
+    shortChunks.find((c) => c.ko !== storyChunk.ko && c.ko.length >= 6 && c.ko.length <= 22) ??
+    shortChunks.find((c) => c.ko !== storyChunk.ko) ??
+    shortChunks[0];
+  const listenChoices: string[] = [listenChunk.m[nl]];
+  for (const ch of shuffle(shortChunks.filter((c) => c.ko !== listenChunk.ko))) {
     if (listenChoices.length >= 4) break;
-    if (!listenChoices.includes(l.m[nl])) listenChoices.push(l.m[nl]);
+    if (!listenChoices.includes(ch.m[nl])) listenChoices.push(ch.m[nl]);
   }
   for (const e of sc.expr) {
     if (listenChoices.length >= 4) break;
@@ -404,13 +527,36 @@ export function buildKDramaQuiz(sc: DramaScene, nl: NL): DramaQuizItem[] {
   const listenQ: DramaQuizItem = {
     kind: 'choice',
     id: 'line-listen',
-    prompt: { id: 'Dengarkan kalimat dari dialog ini lalu pilih artinya', en: 'Listen to this dialogue line and pick its meaning' },
-    audio: targetLine.ko,
-    voice: LOOK_VOICE[sc.cast[targetLine.who].look],
+    prompt: { id: 'Dengarkan kalimat singkat ini lalu pilih artinya', en: 'Listen to this short line and pick its meaning' },
+    audio: listenChunk.ko,
+    voice: listenChunk.voice,
     options: listenSh.options,
     answer: listenSh.answer,
   };
 
-  // 8-step interleaved mix: 3 Word-Card Match Games (3-4 pairs) + 2 Block Builders + 3 focused choices!
-  return [match1, build1, replyQ, match2, storyQ, build2, match3, listenQ];
+  // Choice 4: Concise natural reply (trimmed to core short cue & concise replies)
+  const partnerLine = sc.lines.find((l) => l.ko === sc.replyQ.partner);
+  const partnerVoice = partnerLine ? LOOK_VOICE[sc.cast[partnerLine.who].look] : voiceA;
+  const shortPartner = concisePartnerLine(sc.replyQ.partner);
+  const shortReplies = sc.replyQ.opts.map(conciseReplyChoice);
+  const rSh = shuffleOptions(shortReplies.map((t) => ({ title: t, sub: romanizeKorean(t) })), 0);
+  const replyQ: DramaQuizItem = {
+    kind: 'choice',
+    id: 'reply',
+    prompt: { id: 'Pilih balasan yang paling alami!', en: 'Pick the most natural reply!' },
+    ko: shortPartner,
+    rom: romanizeKorean(shortPartner),
+    audio: shortPartner,
+    voice: partnerVoice,
+    options: rSh.options,
+    answer: rSh.answer,
+  };
+
+  const b0 = sc.expr[0];
+  const b1 = sc.expr[1] ?? sc.expr[0];
+  const build1 = makeBuild('build-1', b0.real, b0.m, voiceA);
+  const build2 = makeBuild('build-2', b1.real, b1.m, voiceB);
+
+  // 10 snappy, bite-sized steps: 4 Card Match boards + 2 Short Block Builders + 4 Short Choices!
+  return [match1, vocabChoiceQ, build1, match2, listenQ, match3, storyQ, build2, match4, replyQ];
 }
