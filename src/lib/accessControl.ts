@@ -182,8 +182,8 @@ export function paywallMessage(reason: PaywallReason | undefined, sub: Subscript
         : 'Full weekly progress reports are included in Pro & Plus (and your 7-day free trial)!';
     case 'mock':
       return id
-        ? 'Free: Tryout #1 gratis · Pro: 10 paket · Plus: 50 paket Tryout TOPIK & EPS-TOPIK tanpa batas!'
-        : 'Free: Mock #1 · Pro: 10 sets · Plus: all 50 TOPIK & EPS-TOPIK mock tests unlimited!';
+        ? 'Free: Tryout Resmi #1 gratis · Pro: hingga 10 paket · Plus: semua paket Tryout Resmi TOPIK I, II & EPS-TOPIK CBT tanpa batas!'
+        : 'Free: Official Mock #1 · Pro: up to 10 papers · Plus: all official TOPIK I, TOPIK II & EPS-TOPIK CBT papers unlimited!';
     default:
       return id
         ? 'Pilih paket terbaik untuk perjalanan belajar bahasa Koreamu!'

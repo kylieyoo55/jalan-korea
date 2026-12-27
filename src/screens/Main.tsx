@@ -19,6 +19,7 @@ import {
   stepSubFor,
 } from '../data/courses';
 import { KDRAMA_SCENES } from '../data/kdrama';
+import { listMockPapers, type ExamKind } from '../data/mockExams';
 import { googleTtsOn } from '../googleTts';
 import { tr } from '../i18n';
 import type { ImgKey } from '../images';
@@ -784,28 +785,35 @@ export function ReviewScreen() {
   );
 }
 
-/* ---------- 3. Tryout Tab (Mock Exam Sets Organized by Exam & Level) ---------- */
-const EXAMS: ('TOPIK I' | 'TOPIK II' | 'EPS-TOPIK')[] = ['TOPIK I', 'TOPIK II', 'EPS-TOPIK'];
-const EXAM_COLOR: Record<(typeof EXAMS)[number], string> = { 'TOPIK I': 'sky', 'TOPIK II': 'indigo', 'EPS-TOPIK': 'teal' };
+/* ---------- 3. Tryout Tab (Authentic Official-Format TOPIK I, TOPIK II & EPS-TOPIK CBT Papers) ---------- */
+const EXAMS: ExamKind[] = ['TOPIK I', 'TOPIK II', 'EPS-TOPIK'];
+const EXAM_COLOR: Record<ExamKind, string> = { 'TOPIK I': 'sky', 'TOPIK II': 'indigo', 'EPS-TOPIK': 'teal' };
 
-type ExamLevelBand = { id: string; label: { id: string; en: string }; sub: { id: string; en: string }; from: number; to: number };
-const EXAM_LEVEL_BANDS: Record<(typeof EXAMS)[number], ExamLevelBand[]> = {
-  'TOPIK I': [
-    { id: 't1-lv1', label: { id: 'Level 1 · Beginner', en: 'Level 1 · Beginner' }, sub: { id: 'Dasar TOPIK I (Set 1–25)', en: 'TOPIK I Foundations (Sets 1–25)' }, from: 1, to: 25 },
-    { id: 't1-lv2', label: { id: 'Level 2 · Pre-Int', en: 'Level 2 · Pre-Int' }, sub: { id: 'Lulus TOPIK I (Set 26–50)', en: 'TOPIK I Mastery (Sets 26–50)' }, from: 26, to: 50 },
-  ],
-  'TOPIK II': [
-    { id: 't2-lv3', label: { id: 'Level 3 · Intermediate', en: 'Level 3 · Intermediate' }, sub: { id: 'Jembatan TOPIK II (Set 1–13)', en: 'Intermediate Bridge (Sets 1–13)' }, from: 1, to: 13 },
-    { id: 't2-lv4', label: { id: 'Level 4 · Upper-Int', en: 'Level 4 · Upper-Int' }, sub: { id: 'Berita & Grafik (Set 14–26)', en: 'News & Charts (Sets 14–26)' }, from: 14, to: 26 },
-    { id: 't2-lv5', label: { id: 'Level 5 · Advanced', en: 'Level 5 · Advanced' }, sub: { id: 'Esai & Sosial (Set 27–38)', en: 'Essays & Society (Sets 27–38)' }, from: 27, to: 38 },
-    { id: 't2-lv6', label: { id: 'Level 6 · Master', en: 'Level 6 · Master' }, sub: { id: 'Akademis & Final (Set 39–50)', en: 'Academic & Final (Sets 39–50)' }, from: 39, to: 50 },
-  ],
-  'EPS-TOPIK': [
-    { id: 'eps-starter', label: { id: 'Starter · Dasar', en: 'Starter · Basics' }, sub: { id: 'Hangul & Tempat Kerja (Set 1–12)', en: 'Hangul & Workplace (Sets 1–12)' }, from: 1, to: 12 },
-    { id: 'eps-beg', label: { id: 'Beginner · Alat Kerja', en: 'Beginner · Tools' }, sub: { id: 'Alat, Mesin & Instruksi (Set 13–25)', en: 'Tools & Instructions (Sets 13–25)' }, from: 13, to: 25 },
-    { id: 'eps-int', label: { id: 'Intermediate · K3', en: 'Intermediate · Safety' }, sub: { id: 'Keselamatan K3 & Pabrik (Set 26–38)', en: 'Factory Safety & K3 (Sets 26–38)' }, from: 26, to: 38 },
-    { id: 'eps-master', label: { id: 'Master · E-7-4', en: 'Master · E-7-4' }, sub: { id: 'Hukum Kerja & Visa E-7-4 (Set 39–50)', en: 'Labor Law & E-7-4 (Sets 39–50)' }, from: 39, to: 50 },
-  ],
+const EXAM_SPECS: Record<ExamKind, { badge: { id: string; en: string }; detail: { id: string; en: string }; passScore: number }> = {
+  'TOPIK I': {
+    badge: { id: 'Format Resmi NIIED · 1–2급', en: 'Official NIIED Format · Lv. 1–2' },
+    detail: {
+      id: '30 Mendengar (40 mnt) + 40 Membaca (60 mnt) · Total 200 poin · 1급 ≥ 80 · 2급 ≥ 140 · Audio maks. 2x putar',
+      en: '30 Listening (40 min) + 40 Reading (60 min) · 200 pts · Lv.1 ≥ 80 · Lv.2 ≥ 140 · Max 2 audio plays',
+    },
+    passScore: 80,
+  },
+  'TOPIK II': {
+    badge: { id: 'Format Resmi NIIED · 3–6급', en: 'Official NIIED Format · Lv. 3–6' },
+    detail: {
+      id: 'Mendengar + Membaca (tata bahasa, grafik, urutan (가)-(라), tajuk berita, sikap penulis) · Skala 200 poin (3~6급)',
+      en: 'Listening + Reading (grammar, charts, (가)-(라) order, headlines, author tone) · 200-pt scale (Lv. 3–6)',
+    },
+    passScore: 80,
+  },
+  'EPS-TOPIK': {
+    badge: { id: 'Format Resmi HRD Korea CBT', en: 'Official HRD Korea CBT' },
+    detail: {
+      id: '20 Membaca (25 mnt) + 20 Mendengar (25 mnt) · Rambu K3, slip gaji, aturan pabrik · Lulus ≥ 110 / 200 poin',
+      en: '20 Reading (25 min) + 20 Listening (25 min) · Safety signs, payslips & factory audio · Pass ≥ 110 / 200 pts',
+    },
+    passScore: 110,
+  },
 };
 
 export function TryoutScreen() {
@@ -813,17 +821,11 @@ export function TryoutScreen() {
   const { sub, isAdmin, plan } = useSubscription();
   const nav = useNav();
   const nl = s.nl;
-  const [exam, setExam] = useState<(typeof EXAMS)[number]>(s.track === 'eps' ? 'EPS-TOPIK' : 'TOPIK I');
-  const [bandIdx, setBandIdx] = useState(0);
-  useEffect(() => { setBandIdx(0); }, [exam]);
+  const [exam, setExam] = useState<ExamKind>(s.track === 'eps' ? 'EPS-TOPIK' : 'TOPIK I');
 
-  const bands = EXAM_LEVEL_BANDS[exam];
-  const activeBand = bands[bandIdx] ?? bands[0];
-  const sets = useMemo(
-    () => Array.from({ length: activeBand.to - activeBand.from + 1 }, (_, k) => activeBand.from + k),
-    [activeBand.from, activeBand.to],
-  );
-  const doneCount = sets.filter((n) => s.mockDone[`${exam}:${n}`] !== undefined).length;
+  const papers = useMemo(() => listMockPapers(exam), [exam]);
+  const spec = EXAM_SPECS[exam];
+  const doneCount = papers.filter((p) => s.mockDone[`${exam}:${p.setNum}`] !== undefined).length;
 
   return (
     <Screen>
@@ -835,64 +837,52 @@ export function TryoutScreen() {
           <ExamArt />
           <View style={{ padding: 14 }}>
             <Text style={{ fontSize: 17.5, fontWeight: '800', color: C.text }}>
-              {nl === 'id' ? 'Pilih Ujian Simulasi' : 'Choose Exam Format'}
+              {nl === 'id' ? 'Pilih Ujian Simulasi Resmi' : 'Choose Official Mock Exam'}
             </Text>
             <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
               {EXAMS.map((e) => (
                 <ExamChip key={e} label={e} color={EXAM_COLOR[e]} active={exam === e} onPress={() => setExam(e)} />
               ))}
             </View>
+            <View style={{ marginTop: 12, backgroundColor: '#F8FAFC', borderRadius: 12, padding: 11, borderWidth: 1, borderColor: C.line }}>
+              <Text style={{ fontSize: 12, fontWeight: '800', color: C.skyDark }}>{spec.badge[nl]}</Text>
+              <Text style={{ fontSize: 12, color: C.sub, marginTop: 3, lineHeight: 18 }}>{spec.detail[nl]}</Text>
+            </View>
           </View>
         </Card>
 
-        {/* Level Tabs inside each Exam Format */}
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 7, paddingTop: 14, paddingBottom: 4 }}>
-          {bands.map((b, idx) => {
-            const on = idx === bandIdx;
-            return (
-              <Pressable
-                key={b.id}
-                onPress={() => setBandIdx(idx)}
-                style={{
-                  paddingHorizontal: 13, paddingVertical: 7, borderRadius: 14,
-                  backgroundColor: on ? C.skyDark : '#fff', borderWidth: 1, borderColor: on ? C.skyDark : C.line,
-                }}
-              >
-                <Text style={{ fontSize: 12.5, fontWeight: '700', color: on ? '#fff' : C.sub }}>
-                  {b.label[nl]}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </ScrollView>
-
-        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 12, marginBottom: 4 }}>
+        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 16, marginBottom: 4 }}>
           <View style={{ flex: 1 }}>
             <Text style={{ fontSize: 15.5, fontWeight: '800', color: C.text }}>
-              {exam} · {activeBand.label[nl]}
+              {exam} · {nl === 'id' ? 'Paket Soal Resmi CBT' : 'Official CBT Exam Papers'}
             </Text>
-            <Text style={{ fontSize: 12, color: C.sub, marginTop: 2 }}>{activeBand.sub[nl]}</Text>
+            <Text style={{ fontSize: 12, color: C.sub, marginTop: 2 }}>
+              {nl === 'id'
+                ? 'Timer asli · Peta OMR · Audio 2 suara (maks. 2x) · Transkrip & pembahasan'
+                : 'Real timer · OMR grid · Dual-voice audio (max 2x) · Transcripts & explanations'}
+            </Text>
           </View>
-          <Text style={{ fontSize: 12.5, fontWeight: '700', color: C.skyDark }}>{doneCount}/{sets.length}</Text>
+          <Text style={{ fontSize: 12.5, fontWeight: '800', color: C.skyDark }}>{doneCount}/{papers.length}</Text>
         </View>
 
-        {sets.map((num) => {
-          const score = s.mockDone[`${exam}:${num}`];
-          const passed = score !== undefined && score >= 70;
-          const mockOk = canAccessMockTest(sub, num, isAdmin);
+        {papers.map((paper) => {
+          const score = s.mockDone[`${exam}:${paper.setNum}`];
+          const passed = score !== undefined && score >= spec.passScore;
+          const mockOk = canAccessMockTest(sub, paper.setNum, isAdmin);
+          const totalMin = paper.sections.reduce((acc, sec) => acc + sec.minutes, 0);
           return (
             <Pressable
-              key={num}
+              key={paper.setNum}
               onPress={() =>
                 mockOk
-                  ? nav.push({ name: 'mock', exam, setNum: num })
+                  ? nav.push({ name: 'mock', exam, setNum: paper.setNum })
                   : nav.push({ name: 'pricing', reason: 'mock', recommended: plan === 'free' ? 'pro' : 'plus' })
               }
             >
               <Card style={{ marginTop: 10, padding: 14, flexDirection: 'row', alignItems: 'center', opacity: mockOk ? 1 : 0.72 }}>
                 <View
                   style={{
-                    width: 44, height: 44, borderRadius: 12,
+                    width: 46, height: 46, borderRadius: 13,
                     backgroundColor: !mockOk ? '#F1F5F9' : passed ? C.greenBg : C.skySoft,
                     alignItems: 'center', justifyContent: 'center', marginRight: 12,
                   }}
@@ -900,26 +890,34 @@ export function TryoutScreen() {
                   {!mockOk ? (
                     <Ionicons name="lock-closed" size={19} color={C.muted} />
                   ) : passed ? (
-                    <Ionicons name="checkmark-circle" size={22} color={C.green} />
+                    <Ionicons name="checkmark-circle" size={23} color={C.green} />
                   ) : (
-                    <Text style={{ fontSize: 15, fontWeight: '800', color: C.skyDark }}>{num}</Text>
+                    <Text style={{ fontSize: 16, fontWeight: '900', color: C.skyDark }}>{paper.setNum}</Text>
                   )}
                 </View>
                 <View style={{ flex: 1 }}>
-                  <Text style={{ fontSize: 15.5, fontWeight: '700', color: C.text }}>
-                    {exam} · {nl === 'id' ? `Tryout #${num}` : `Mock Test #${num}`}
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                    <View style={{ backgroundColor: paper.setNum === 1 ? '#FEF3C7' : C.skySoft, paddingHorizontal: 7, paddingVertical: 2, borderRadius: 99 }}>
+                      <Text style={{ fontSize: 10.5, fontWeight: '800', color: paper.setNum === 1 ? '#B45309' : C.skyDark }}>
+                        {paper.levelTag[nl]}
+                      </Text>
+                    </View>
+                    <Text style={{ fontSize: 11, fontWeight: '700', color: C.muted }}>
+                      {paper.questions.length} {nl === 'id' ? 'soal' : 'Qs'} · {totalMin}m
+                    </Text>
+                  </View>
+                  <Text style={{ fontSize: 15, fontWeight: '800', color: C.text, marginTop: 4 }}>
+                    {paper.title[nl]}
                   </Text>
-                  <Text style={{ fontSize: 12.5, color: C.sub, marginTop: 2 }}>
+                  <Text numberOfLines={2} style={{ fontSize: 12, color: C.sub, marginTop: 2, lineHeight: 17 }}>
                     {!mockOk
-                      ? (nl === 'id' ? 'Upgrade Pro/Plus untuk membuka paket ini' : 'Upgrade to Pro/Plus to unlock this mock set')
+                      ? (nl === 'id' ? 'Upgrade Pro/Plus untuk membuka paket ujian ini' : 'Upgrade to Pro/Plus to unlock this exam paper')
                       : score !== undefined
-                        ? `${nl === 'id' ? 'Skor terbaik' : 'Best score'}: ${score}%`
-                        : nl === 'id'
-                          ? '20 soal · Mendengar, kosakata & tata bahasa'
-                          : '20 questions · Listening, vocab & grammar'}
+                        ? `${nl === 'id' ? 'Skor terbaik' : 'Best score'}: ${score} / 200 · ${paper.subtitle[nl]}`
+                        : paper.subtitle[nl]}
                   </Text>
                 </View>
-                <Ionicons name={mockOk ? 'chevron-forward' : 'lock-closed'} size={18} color={C.muted} />
+                <Ionicons name={mockOk ? 'chevron-forward' : 'lock-closed'} size={18} color={C.muted} style={{ marginLeft: 6 }} />
               </Card>
             </Pressable>
           );
