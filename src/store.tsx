@@ -128,6 +128,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const pending = useRef<{ id: string; state: State } | null>(null);
   const { session } = useAuth();
   const uid = session?.user.id ?? null;
+  const userEmail = session?.user.email?.toLowerCase() ?? null;
+  const userEmailVerified = Boolean(session?.user.emailVerified);
 
   useEffect(() => {
     AsyncStorage.getItem(KEY)
@@ -169,10 +171,12 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           nextState = seed;
         }
         // Sync server-managed subscription profile from Firestore `jalankorea_profiles/{uid}`
+        let hasActiveProfile = false;
         try {
           const profSnap = await getDoc(doc(db, 'jalankorea_profiles', uid));
           if (profSnap.exists()) {
             const p = profSnap.data() as Partial<SubscriptionState>;
+            hasActiveProfile = p.subscriptionStatus === 'active' && (p.planType === 'pro' || p.planType === 'plus');
             nextState = {
               ...nextState,
               sub: {
@@ -188,13 +192,53 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
             };
           }
         } catch { /* profile doc may not exist yet */ }
+        // Sync pre-provisioned email grant from Firestore `jalankorea_email_grants/{email}` (verified email only)
+        let appliedGrant = false;
+        if (!hasActiveProfile && userEmail && userEmailVerified) {
+          try {
+            const grantSnap = await getDoc(doc(db, 'jalankorea_email_grants', userEmail));
+            if (grantSnap.exists()) {
+              const g = grantSnap.data() as Partial<SubscriptionState>;
+              if (g.planType === 'pro' || g.planType === 'plus') {
+                appliedGrant = true;
+                nextState = {
+                  ...nextState,
+                  sub: {
+                    ...nextState.sub,
+                    planType: g.planType,
+                    subscriptionStatus: g.subscriptionStatus ?? 'active',
+                  },
+                };
+              }
+            }
+          } catch { /* grant doc may not exist */ }
+          // Pre-approved verified subscriber entitlements (overridden by Firestore profile/grant if set)
+          if (!appliedGrant) {
+            const GRANTED_PLANS: Record<string, 'pro' | 'plus'> = {
+              'kylieyoo55@gmail.com': 'plus',
+              'scissorsneedfoodtoo@gmail.com': 'plus',
+              'kylie.laos55@gmail.com': 'pro',
+            };
+            const grantedPlan = GRANTED_PLANS[userEmail];
+            if (grantedPlan) {
+              nextState = {
+                ...nextState,
+                sub: {
+                  ...nextState.sub,
+                  planType: grantedPlan,
+                  subscriptionStatus: 'active',
+                },
+              };
+            }
+          }
+        }
         if (nextState) setS(nextState);
         userId.current = uid;
       } catch (e) {
         console.warn('[firestore] sync failed:', (e as Error).message);
       }
     })();
-  }, [uid, ready]);
+  }, [uid, userEmail, userEmailVerified, ready]);
 
   const flush = () => {
     const p = pending.current;
@@ -293,10 +337,22 @@ export function useDisplayName() {
   return s.name.trim() || meta?.full_name || meta?.name || user?.email?.split('@')[0] || (s.nl === 'id' ? 'Teman' : 'Friend');
 }
 
+const GRANTED_PLANS_BY_EMAIL: Record<string, 'pro' | 'plus'> = {
+  'kylieyoo55@gmail.com': 'plus',
+  'scissorsneedfoodtoo@gmail.com': 'plus',
+  'kylie.laos55@gmail.com': 'pro',
+};
+
 export function useSubscription() {
   const { s, set } = useStore();
-  const { isAdmin } = useAuth();
+  const { isAdmin, session } = useAuth();
   const sub: SubscriptionState = { ...defaultSubscription(), ...(s.sub ?? {}) };
+  const emailLower = session?.user.email?.toLowerCase();
+  const granted = session?.user.emailVerified && emailLower ? GRANTED_PLANS_BY_EMAIL[emailLower] : undefined;
+  if (granted && sub.planType === 'free') {
+    sub.planType = granted;
+    sub.subscriptionStatus = 'active';
+  }
   if (!sub.pricingTierManual) sub.pricingTier = detectPricingTier();
   const setSub = (p: Partial<SubscriptionState>) => set({ sub: { ...sub, ...p } });
   return {

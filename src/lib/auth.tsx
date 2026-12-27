@@ -29,6 +29,7 @@ export type AppSession = {
   user: {
     id: string;
     email?: string;
+    emailVerified?: boolean;
     user_metadata?: { full_name?: string; name?: string };
   };
   access_token?: string;
@@ -44,6 +45,7 @@ function mapUser(u: User, token?: string): AppSession {
     user: {
       id: u.uid,
       email: u.email ?? undefined,
+      emailVerified: u.emailVerified,
       user_metadata: { full_name: u.displayName ?? undefined, name: u.displayName ?? undefined },
     },
     access_token: token,
@@ -243,19 +245,30 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const uid = session?.user.id;
+  const emailLower = session?.user.email?.toLowerCase();
   useEffect(() => {
     if (!firestoreDb || !uid) return;
     let alive = true;
-    getDoc(doc(firestoreDb, 'jalankorea_admins', uid))
-      .then((snap) => { if (alive) setAdminOf(snap.exists() ? uid : null); })
-      .catch(() => { if (alive) setAdminOf(null); });
+    (async () => {
+      try {
+        const snap = await getDoc(doc(firestoreDb, 'jalankorea_admins', uid));
+        if (alive && snap.exists()) { setAdminOf(uid); return; }
+      } catch { /* ignore */ }
+      if (emailLower) {
+        try {
+          const gSnap = await getDoc(doc(firestoreDb, 'jalankorea_email_grants', emailLower));
+          if (alive && gSnap.exists() && gSnap.data()?.role === 'admin') { setAdminOf(uid); return; }
+        } catch { /* ignore */ }
+      }
+      if (alive) setAdminOf(null);
+    })();
     return () => { alive = false; };
-  }, [uid]);
+  }, [uid, emailLower]);
 
   const ADMIN_EMAILS = new Set(['kylieyoo55@gmail.com']);
   const devEmail = __DEV__ ? process.env.EXPO_PUBLIC_DEV_ADMIN_EMAIL : undefined;
-  const emailLower = session?.user.email?.toLowerCase();
-  const isAdmin = !!uid && (adminOf === uid || (!!emailLower && ADMIN_EMAILS.has(emailLower)) || (!!devEmail && session?.user.email === devEmail));
+  const emailVerified = Boolean(session?.user.emailVerified);
+  const isAdmin = !!uid && (adminOf === uid || (emailVerified && !!emailLower && ADMIN_EMAILS.has(emailLower)) || (!!devEmail && session?.user.email === devEmail));
 
   const getIdToken = async () => {
     const u = firebaseAuth?.currentUser;

@@ -31,7 +31,20 @@ rules_version = '2';
 //    admin flag). Collection listing and all client writes strictly denied
 //    to prevent admin enumeration and privilege escalation.
 //
-// 4. All other collections & subcollections:
+// 4. Collection: jalankorea_email_grants
+//    Document ID: {email} (lowercase email address, e.g. "kylie.laos55@gmail.com")
+//    Access: Verified-email owner-only get (allows a signed-in user whose
+//    Firebase Auth token has a verified email matching the lowercase doc ID
+//    to read their pre-provisioned entitlement). Collection listing and all
+//    client writes are strictly denied (managed exclusively via Firebase
+//    Console / Admin SDK / CLI) to prevent email enumeration and privilege
+//    escalation.
+//    Fields (admin-managed, pre-provisioned entitlements):
+//      - role: string (optional, e.g. "admin") — elevated role grant
+//      - planType: string (optional, e.g. "pro" | "plus") — granted plan tier
+//      - subscriptionStatus: string (optional, e.g. "active") — grant status
+//
+// 5. All other collections & subcollections:
 //    Access: Denied by default.
 //
 // ===============================================================
@@ -53,16 +66,14 @@ service cloud.firestore {
       return isAuthenticated() && request.auth.uid == userId;
     }
 
-    // Verify optional uid field matches caller on create
-    function uidUnchanged() {
-      return !('uid' in request.resource.data) ||
-        request.resource.data.uid == request.auth.uid;
-    }
-
-    // Ensure optional uid field cannot be altered on update
-    function uidNotModified() {
-      return !('uid' in request.resource.data) ||
-        request.resource.data.uid == resource.data.uid;
+    // Check if the authenticated caller has a verified email matching the lowercase doc ID
+    function isVerifiedEmailOwner(email) {
+      return isAuthenticated() &&
+        'email' in request.auth.token &&
+        request.auth.token.email is string &&
+        'email_verified' in request.auth.token &&
+        request.auth.token.email_verified == true &&
+        request.auth.token.email.lower() == email;
     }
 
     // Validate all required top-level fields are present
@@ -118,6 +129,13 @@ service cloud.firestore {
     // Admin membership markers — owner-only get, no list, no client writes
     match /jalankorea_admins/{uid} {
       allow get: if isOwner(uid);
+      allow list: if false;
+      allow write: if false;
+    }
+
+    // Pre-provisioned email entitlements — verified-email owner get only, no list, no client writes
+    match /jalankorea_email_grants/{email} {
+      allow get: if isVerifiedEmailOwner(email);
       allow list: if false;
       allow write: if false;
     }
