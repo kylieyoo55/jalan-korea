@@ -40,6 +40,8 @@ export type State = {
   kdramaPassed: string[];
   /** Missed word IDs for spaced repetition Review tab */
   missedWords: string[];
+  /** Cumulative mistake counts per wordId (used to prioritize weak words in every Chapter Test) */
+  wordMissCounts: Record<string, number>;
   /** Tryout mock best scores (`TOPIK I:1` -> 85) */
   mockDone: Record<string, number>;
   /** Completed Hangul groups (0..5) */
@@ -66,6 +68,7 @@ const initial: State = {
   checkpointsPassed: [],
   kdramaPassed: [],
   missedWords: [],
+  wordMissCounts: {},
   mockDone: {},
   hangulDone: [],
   certificates: [],
@@ -116,6 +119,7 @@ function mergeState(raw: Partial<State>): State {
     unlockedChapter: { ...initial.unlockedChapter, ...(raw.unlockedChapter ?? {}) },
     chapterSteps: { ...(raw.chapterSteps ?? {}) },
     mockDone: { ...(raw.mockDone ?? {}) },
+    wordMissCounts: { ...(raw.wordMissCounts ?? {}) },
     sub: { ...defaultSubscription(), ...(raw.sub ?? {}) },
   };
 }
@@ -313,9 +317,17 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const recordMissed = (wordId: string, wrong: boolean) => {
     setS((prev) => {
       const has = prev.missedWords.includes(wordId);
-      if (wrong && !has) return { ...prev, missedWords: [...prev.missedWords, wordId] };
-      if (!wrong && has) return { ...prev, missedWords: prev.missedWords.filter((id) => id !== wordId) };
-      return prev;
+      const nextCounts = wrong
+        ? { ...prev.wordMissCounts, [wordId]: (prev.wordMissCounts[wordId] ?? 0) + 1 }
+        : prev.wordMissCounts;
+      const nextMissed =
+        wrong && !has
+          ? [...prev.missedWords, wordId]
+          : !wrong && has
+            ? prev.missedWords.filter((id) => id !== wordId)
+            : prev.missedWords;
+      if (nextMissed === prev.missedWords && nextCounts === prev.wordMissCounts) return prev;
+      return { ...prev, missedWords: nextMissed, wordMissCounts: nextCounts };
     });
   };
 

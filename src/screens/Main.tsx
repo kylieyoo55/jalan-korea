@@ -35,7 +35,7 @@ import { Tab, useNav } from '../nav';
 import { todayIdx, useDisplayName, useStore, useSubscription } from '../store';
 import { C, shadow } from '../theme';
 import { STEP_NAMES, TRACK_META, type Track } from '../types';
-import { CTA, Card, ExamChip, Img, Mascot, Progress, Screen, SpeakerBtn, Tap, sayKorean, st } from '../ui';
+import { CTA, Card, ExamChip, Img, Mascot, Progress, Screen, SpeakerBtn, Tap, sayKorean, showToast, st } from '../ui';
 
 const DAYS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
 const ROAD_MACS: ImgKey[] = ['road_mac_1', 'road_mac_2', 'road_mac_3', 'road_mac_4', 'road_mac_5', 'road_mac_6'];
@@ -254,7 +254,7 @@ function ChapterRoadmap({
 /* ---------- Level-Organized Horizontal Strip (Momoring-style CEFR & Exam Levels) ---------- */
 function ChapterStrip({ track }: { track: Track }) {
   const { s, setTrackChapter } = useStore();
-  const { sub, isAdmin, plan } = useSubscription();
+  const { sub, isAdmin, bypassAdmin, plan } = useSubscription();
   const nav = useNav();
   const nl = s.nl;
   const activeCh = s.currentChapter[track];
@@ -319,6 +319,7 @@ function ChapterStrip({ track }: { track: Track }) {
           const isCur = num === activeCh;
           const isDone = steps >= 6;
           const planOk = canAccessChapter(sub, num, track, isAdmin);
+          const gateLocked = !bypassAdmin && num > unlocked;
           const cp = checkpointAfterChapter(track, num);
           const cpPassed = cp ? s.checkpointsPassed.includes(cp.id) : false;
 
@@ -330,6 +331,14 @@ function ChapterStrip({ track }: { track: Track }) {
                     nav.push({ name: 'pricing', reason: 'node', recommended: plan === 'free' ? 'pro' : 'plus' });
                     return;
                   }
+                  if (gateLocked) {
+                    showToast(
+                      nl === 'id'
+                        ? `Lulus Ujian Bab ${unlocked} (20 soal, maks. 3 salah) untuk membuka Bab ${num}!`
+                        : `Pass Chapter ${unlocked} Test (20 Qs, ≤3 wrong) to unlock Chapter ${num}!`,
+                    );
+                    return;
+                  }
                   setTrackChapter(track, num);
                 }}
               >
@@ -338,7 +347,7 @@ function ChapterStrip({ track }: { track: Track }) {
                     width: 152, padding: 12, borderRadius: 16,
                     backgroundColor: isCur ? C.sky : '#fff',
                     borderWidth: 1.5, borderColor: isCur ? C.sky : isDone ? C.greenLine : C.line,
-                    opacity: planOk ? 1 : 0.72,
+                    opacity: planOk && !gateLocked ? 1 : 0.68,
                     ...shadow,
                   }}
                 >
@@ -346,12 +355,10 @@ function ChapterStrip({ track }: { track: Track }) {
                     <Text style={{ fontSize: 12, fontWeight: '800', color: isCur ? '#F2F9FF' : C.skyDark }}>
                       {nl === 'id' ? `Bab ${num}` : `Chapter ${num}`}
                     </Text>
-                    {!planOk ? (
+                    {!planOk || gateLocked ? (
                       <Ionicons name="lock-closed" size={14} color={isCur ? '#E0F2FE' : C.muted} />
                     ) : isDone ? (
                       <Ionicons name="checkmark-circle" size={16} color={isCur ? '#fff' : C.green} />
-                    ) : num > unlocked ? (
-                      <Text style={{ fontSize: 10.5, fontWeight: '700', color: isCur ? '#BAE6FD' : C.muted }}>{steps}/6</Text>
                     ) : (
                       <Text style={{ fontSize: 10.5, fontWeight: '700', color: isCur ? '#BAE6FD' : C.sub }}>{steps}/6</Text>
                     )}

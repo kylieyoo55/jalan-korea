@@ -6,8 +6,11 @@ import { Pressable, ScrollView, Text, View } from 'react-native';
 import { useScreenSize } from '../components/DeviceFrame';
 import { SpeakerAvatar } from '../components/SpeakerAvatar';
 import {
+  CHAPTER_TEST_MAX_WRONG,
+  CHAPTER_TEST_SIZE,
   QuizQuestion,
   buildAssessmentQuestions,
+  buildCumulativeChapterTest,
   checkpointById,
   getChapter,
   lookupWordById,
@@ -556,11 +559,352 @@ function buildStepItems(ch: Chapter, step: number): StepItem[] {
 }
 
 export function LessonScreen({ track, chapter, step }: { track: Track; chapter: number; step: number }) {
+  // Hangul Chapters 1 & 2 remain completely untouched
   const hangulItems = useMemo(() => getHangulStepItems(chapter, step), [chapter, step]);
   if (hangulItems) {
     return <HangulChapterPlayer track={track} chapter={chapter} step={step} items={hangulItems} />;
   }
+  // Chapters 3–150 Step 6 (Chapter Test ★): Cumulative 20-question adaptive Gate Exam (≤3 wrong to pass!)
+  if (chapter >= 3 && step === 5) {
+    return <CumulativeChapterTestScreen track={track} chapter={chapter} />;
+  }
   return <StandardLessonScreen track={track} chapter={chapter} step={step} />;
+}
+
+/**
+ * Cumulative 20-Question Gate Exam for Chapters 3–150 (Step 6 · Chapter Test ★).
+ * - Draws strictly from words & sentences in Chapters 3..`chapter` (NEVER Hangul Ch.1–2!).
+ * - Prioritizes words the learner missed most often + cumulative random review of all prior chapters.
+ * - Pass rule: 20 questions, 4 or more wrong (`wrong >= 4`) = FAIL (next chapter stays locked).
+ * - Retake generates a brand-new randomized 20-question set avoiding the previous attempt's questions.
+ */
+function CumulativeChapterTestScreen({ track, chapter }: { track: Track; chapter: number }) {
+  const { s, addXp, completeStep, recordMissed, setTrackChapter } = useStore();
+  const nav = useNav();
+  const { height } = useScreenSize();
+  const nl = s.nl;
+
+  const prevSigsRef = useRef<Set<string>>(new Set());
+  const [attempt, setAttempt] = useState(1);
+  const [questions, setQuestions] = useState<QuizQuestion[]>(() =>
+    buildCumulativeChapterTest(track, chapter, nl, s.missedWords, s.wordMissCounts),
+  );
+  const [i, setI] = useState(0);
+  const [wrong, setWrong] = useState(0);
+  const [picked, setPicked] = useState<number | null>(null);
+  const [doneState, setDoneState] = useState<'active' | 'passed' | 'failed'>('active');
+
+  const q = questions[i];
+  const livesLeft = Math.max(0, CHAPTER_TEST_MAX_WRONG + 1 - wrong);
+
+  useEffect(() => { preloadSfx(); }, []);
+  useEffect(() => {
+    stopAllSpeech();
+    if (doneState !== 'active' || !q) return;
+    if (q.audio && (q.kind === 'listen' || q.kind === 'ox')) {
+      sayKorean(q.audio, { zone: q.audio.length >= 4 ? 'natural' : 'precise' });
+    }
+  }, [i, q, doneState]);
+
+  const choose = (optIdx: number) => {
+    if (picked !== null || !q || doneState !== 'active') return;
+    setPicked(optIdx);
+    const isRight = optIdx === q.answer;
+    playSfx(isRight ? 'correct' : 'wrong', s.sound);
+    if (q.wordId) recordMissed(q.wordId, !isRight);
+    if (!isRight) setWrong((w) => w + 1);
+  };
+
+  const next = () => {
+    stopAllSpeech();
+    // 4 or more wrong => immediate fail; cannot advance to the next chapter
+    if (wrong > CHAPTER_TEST_MAX_WRONG) {
+      playSfx('fail', s.sound);
+      setDoneState('failed');
+      return;
+    }
+    if (i + 1 < questions.length) {
+      setPicked(null);
+      setI(i + 1);
+      return;
+    }
+    // Finished all 20 questions with 0..3 wrong => PASS and unlock next chapter!
+    completeStep(track, chapter, 5);
+    addXp(60);
+    playSfx(wrong === 0 ? 'perfect' : 'complete', s.sound);
+    setDoneState('passed');
+  };
+
+  const retakeFresh = () => {
+    stopAllSpeech();
+    const seen = new Set<string>();
+    for (const item of questions) {
+      if (item.sig) seen.add(item.sig);
+    }
+    prevSigsRef.current = seen;
+    const nextPaper = buildCumulativeChapterTest(track, chapter, nl, s.missedWords, s.wordMissCounts, seen);
+    setQuestions(nextPaper);
+    setI(0);
+    setWrong(0);
+    setPicked(null);
+    setAttempt((a) => a + 1);
+    setDoneState('active');
+  };
+
+  if (doneState !== 'active') {
+    const passed = doneState === 'passed';
+    const answeredCount = passed ? questions.length : i + 1;
+    const correctCount = Math.max(0, answeredCount - wrong);
+    const acc = Math.round((correctCount / Math.max(1, questions.length)) * 100);
+    const nextCh = Math.min(150, chapter + 1);
+    return (
+      <View style={{ flex: 1, backgroundColor: C.bg }}>
+        {passed ? (
+          <FullMascot k="tiger_done" maxH={height * 0.4} />
+        ) : (
+          <View style={{ alignItems: 'center', paddingTop: 54 }}>
+            <Mascot k="tiger_study" width={165} />
+          </View>
+        )}
+        <View style={{ paddingHorizontal: 24, marginTop: 12 }}>
+          <Text style={{ fontSize: 27, fontWeight: '900', color: passed ? C.skyDark : C.heart, textAlign: 'center' }}>
+            {passed
+              ? (nl === 'id' ? `Lulus Ujian Bab ${chapter}!` : `Chapter ${chapter} Passed!`)
+              : (nl === 'id' ? 'Belum Lulus · Ulangi Ujian' : 'Not Passed · Retake Exam')}
+          </Text>
+          <Text style={{ fontSize: 14.5, color: C.sub, textAlign: 'center', marginTop: 6, lineHeight: 21 }}>
+            {passed
+              ? (nl === 'id'
+                  ? `Bab ${nextCh} sekarang sudah terbuka! Kamu menguasai materi Bab 3–${chapter}.`
+                  : `Chapter ${nextCh} is now unlocked! You mastered cumulative material from Ch. 3–${chapter}.`)
+              : (nl === 'id'
+                  ? `Salah ${wrong} soal (4 salah atau lebih belum bisa naik ke Bab ${nextCh}). Coba lagi dengan 20 soal acak baru!`
+                  : `Missed ${wrong} questions (4+ wrong blocks Chapter ${nextCh}). Retake now with a brand-new random 20-question test!`)}
+          </Text>
+
+          <View style={{ flexDirection: 'row', gap: 12, marginTop: 18 }}>
+            <Card style={{ flex: 1, padding: 14, alignItems: 'center' }}>
+              <Text style={{ fontSize: 24, fontWeight: '900', color: passed ? C.green : C.heart }}>
+                {correctCount}/{CHAPTER_TEST_SIZE}
+              </Text>
+              <Text style={{ fontSize: 12, color: C.sub, marginTop: 2 }}>
+                {nl === 'id' ? `Salah ${wrong} (maks. 3)` : `${wrong} wrong (max 3)`}
+              </Text>
+            </Card>
+            <Card style={{ flex: 1, padding: 14, alignItems: 'center' }}>
+              <Text style={{ fontSize: 24, fontWeight: '900', color: C.skyDark }}>
+                {passed ? '+60 XP' : `${acc}%`}
+              </Text>
+              <Text style={{ fontSize: 12, color: C.sub, marginTop: 2 }}>
+                {passed ? (nl === 'id' ? `Akurasi ${acc}%` : `${acc}% Accuracy`) : (nl === 'id' ? `Percobaan #${attempt}` : `Attempt #${attempt}`)}
+              </Text>
+            </Card>
+          </View>
+        </View>
+
+        <View style={{ flex: 1 }} />
+        <View style={{ padding: 22, gap: 10 }}>
+          {passed ? (
+            <>
+              {chapter < 150 ? (
+                <CTA
+                  label={nl === 'id' ? `Lanjut ke Bab ${nextCh}` : `Continue to Chapter ${nextCh}`}
+                  onPress={() => {
+                    setTrackChapter(track, nextCh);
+                    nav.reset({ name: 'tabs', tab: 'learn' });
+                  }}
+                />
+              ) : null}
+              <Pressable
+                onPress={() => nav.reset({ name: 'tabs', tab: 'learn' })}
+                style={{ alignItems: 'center', paddingVertical: 10 }}
+              >
+                <Text style={{ color: C.skyDark, fontWeight: '800', fontSize: 14.5 }}>
+                  {nl === 'id' ? 'Kembali ke Beranda' : 'Back to Home'}
+                </Text>
+              </Pressable>
+            </>
+          ) : (
+            <>
+              <CTA
+                label={nl === 'id' ? 'Ulangi Ujian (20 Soal Acak Baru)' : 'Retake Exam (New Random 20 Qs)'}
+                icon="refresh"
+                onPress={retakeFresh}
+              />
+              <Pressable
+                onPress={() => nav.reset({ name: 'tabs', tab: 'learn' })}
+                style={{ alignItems: 'center', paddingVertical: 10 }}
+              >
+                <Text style={{ color: C.sub, fontWeight: '700', fontSize: 14.5 }}>
+                  {nl === 'id' ? 'Pelajari Ulang Bab Ini' : 'Review This Chapter First'}
+                </Text>
+              </Pressable>
+            </>
+          )}
+        </View>
+      </View>
+    );
+  }
+
+  if (!q) return null;
+  const isRight = picked === q.answer;
+  const feedbackAnswer =
+    q.kind === 'ox' && q.realMeaning
+      ? `${q.ko} = ${q.realMeaning[nl]}`
+      : q.options[q.answer]?.title ?? '';
+
+  return (
+    <Screen>
+      <View style={{ paddingHorizontal: 18, paddingTop: 10 }}>
+        <Text style={{ textAlign: 'center', color: C.skyDark, fontSize: 13, fontWeight: '800' }}>
+          {nl === 'id'
+            ? `Ujian Bab ${chapter} ★ · Akumulasi Bab 3–${chapter}`
+            : `Ch. ${chapter} Test ★ · Cumulative Ch. 3–${chapter}`}
+        </Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 8 }}>
+          <RoundIcon name="close" size={34} onPress={() => nav.reset({ name: 'tabs', tab: 'learn' })} />
+          <Progress value={(i + (picked !== null ? 1 : 0)) / questions.length} style={{ flex: 1, marginHorizontal: 12 }} />
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+            <Text style={{ fontWeight: '900', color: wrong >= CHAPTER_TEST_MAX_WRONG ? C.heart : C.sub, fontSize: 12.5 }}>
+              ✕ {wrong}/{CHAPTER_TEST_MAX_WRONG}
+            </Text>
+            <Hearts n={livesLeft} />
+          </View>
+        </View>
+      </View>
+
+      <ScrollView contentContainerStyle={{ flexGrow: 1, padding: 18 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
+          <View
+            style={{
+              backgroundColor: q.isWeak ? '#FEF3C7' : C.skySoft,
+              borderRadius: 99,
+              paddingHorizontal: 10,
+              paddingVertical: 4,
+            }}
+          >
+            <Text style={{ fontSize: 11.5, fontWeight: '800', color: q.isWeak ? '#B45309' : C.skyDark }}>
+              {q.isWeak
+                ? (nl === 'id' ? `🔥 Kata Sering Salah · Bab ${q.fromChapter ?? chapter}` : `🔥 Weak Word · Ch. ${q.fromChapter ?? chapter}`)
+                : q.fromChapter && q.fromChapter < chapter
+                  ? (nl === 'id' ? `📚 Ulasan Bab ${q.fromChapter}` : `📚 Review · Ch. ${q.fromChapter}`)
+                  : (nl === 'id' ? `⭐ Bab ${chapter}` : `⭐ Ch. ${chapter}`)}
+            </Text>
+          </View>
+          <Text style={{ fontSize: 12.5, fontWeight: '800', color: C.sub }}>
+            {i + 1} / {questions.length}
+          </Text>
+        </View>
+
+        <View style={{ alignItems: 'center', marginBottom: -12, zIndex: 3 }}>
+          <Mascot k={q.kind === 'listen' ? 'tiger_listen' : 'tiger_peek'} width={196} />
+        </View>
+
+        {q.kind === 'ox' ? (
+          <View style={{ flex: 1 }}>
+            <Card style={{ padding: 20, alignItems: 'center', marginBottom: 16 }}>
+              <View style={{ backgroundColor: '#FEF3C7', borderRadius: 10, paddingHorizontal: 10, paddingVertical: 4, marginBottom: 8 }}>
+                <Text style={{ fontSize: 11.5, fontWeight: '800', color: '#B45309' }}>
+                  {nl === 'id' ? '⚡ BENAR / SALAH (O / X)' : '⚡ TRUE / FALSE (O / X)'}
+                </Text>
+              </View>
+              <Text style={{ fontSize: 28, fontWeight: '800', color: C.text, textAlign: 'center' }}>{q.ko}</Text>
+              {q.audio ? (
+                <View style={{ marginTop: 10 }}>
+                  <SpeakerBtn size={40} onPress={() => sayKorean(q.audio!)} />
+                </View>
+              ) : null}
+              <View style={{ width: '100%', height: 1, backgroundColor: C.lineSoft, marginVertical: 14 }} />
+              <Text style={{ fontSize: 13, color: C.sub, fontWeight: '600' }}>
+                {nl === 'id' ? 'Apakah artinya ini?' : 'Does this mean:'}
+              </Text>
+              <Text style={{ fontSize: 20, fontWeight: '800', color: C.skyDark, marginTop: 6, textAlign: 'center' }}>
+                “{q.shownMeaning?.[nl]}”
+              </Text>
+            </Card>
+            <View style={{ flexDirection: 'row', gap: 12 }}>
+              {[
+                { idx: 0, icon: 'ellipse-outline' as const, label: nl === 'id' ? 'BENAR (O)' : 'TRUE (O)', accent: C.green },
+                { idx: 1, icon: 'close' as const, label: nl === 'id' ? 'SALAH (X)' : 'FALSE (X)', accent: C.heart },
+              ].map((btn) => {
+                const isAnswer = btn.idx === q.answer;
+                const isPicked = picked === btn.idx;
+                const bg = picked === null ? '#fff' : isAnswer ? C.greenBg : isPicked ? '#FFF1F2' : '#fff';
+                const border = picked === null ? C.line : isAnswer ? C.green : isPicked ? C.heart : C.lineSoft;
+                return (
+                  <Pressable
+                    key={btn.idx}
+                    disabled={picked !== null}
+                    onPress={() => choose(btn.idx)}
+                    style={({ pressed }) => ({
+                      flex: 1,
+                      height: 86,
+                      borderRadius: 20,
+                      backgroundColor: bg,
+                      borderWidth: 2,
+                      borderColor: border,
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      opacity: picked !== null && !isAnswer && !isPicked ? 0.45 : pressed ? 0.88 : 1,
+                      ...shadow,
+                    })}
+                  >
+                    <Ionicons name={btn.icon} size={30} color={btn.accent} />
+                    <Text style={{ fontSize: 14, fontWeight: '900', color: btn.accent, marginTop: 4 }}>{btn.label}</Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
+        ) : (
+          <>
+            <Card style={{ padding: 20, alignItems: 'center', marginBottom: 16, minHeight: 148, justifyContent: 'center' }}>
+              <Text style={{ fontSize: 15, fontWeight: '700', color: C.sub, textAlign: 'center' }}>
+                {q.kind === 'fill' ? tr('fillBlank', nl) : q.prompt[nl]}
+              </Text>
+              {q.ko ? (
+                <Text style={{ fontSize: q.ko.length > 14 ? 21 : 29, fontWeight: '800', color: C.text, marginTop: 10, textAlign: 'center', lineHeight: 30 }}>
+                  {q.ko}
+                </Text>
+              ) : null}
+              {q.kind === 'fill' ? (
+                <Text style={{ fontSize: 14, color: C.skyDark, marginTop: 8, textAlign: 'center', fontWeight: '600' }}>
+                  {q.prompt[nl]}
+                </Text>
+              ) : null}
+              {q.audio ? (
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 12 }}>
+                  <SpeakerBtn size={46} onPress={() => sayKorean(q.audio!, { zone: q.audio!.length >= 4 ? 'natural' : 'precise' })} />
+                  {q.kind === 'listen' ? (
+                    <SpeakerBtn size={42} slow onPress={() => sayKorean(q.audio!, { rate: 0.65 })} />
+                  ) : null}
+                </View>
+              ) : null}
+            </Card>
+
+            {q.options.map((o, idx) => (
+              <Option
+                key={idx}
+                n={idx + 1}
+                title={o.title}
+                onPress={picked === null ? () => choose(idx) : undefined}
+                state={picked === null ? 'idle' : idx === q.answer ? 'correct' : idx === picked ? 'wrong' : 'dim'}
+              />
+            ))}
+          </>
+        )}
+      </ScrollView>
+
+      {picked !== null ? (
+        <FeedbackBar
+          ok={isRight}
+          answer={feedbackAnswer}
+          nl={nl}
+          onNext={next}
+        />
+      ) : null}
+    </Screen>
+  );
 }
 
 /** Step-by-step Hangul player for Chapters 1 & 2 (ported from jalankorea-app: pure letters, syllables, <=3-char words, ZERO sentences!). */

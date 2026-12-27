@@ -38,7 +38,7 @@ const STANDARD_STEP_SUBS: G[] = [
   { id: '10 kata + tata bahasa', en: '10-word mix + grammar' },
   { id: 'Dialog + susun blok', en: 'Dialogue + build blocks' },
   { id: 'Rolplay & dengar-susun', en: 'Roleplay + listen-build' },
-  { id: '10 tantangan akhir', en: '10-skill boss test' },
+  { id: '20 soal · maks. 3 salah', en: '20 Qs · ≤3 wrong' },
 ];
 
 export const TOTAL_CHAPTERS = 150;
@@ -581,16 +581,315 @@ export function lookupWordById(wordId: string): Word | undefined {
 export type QuizQuestion = {
   id: string;
   kind: 'meaning' | 'listen' | 'korean' | 'fill' | 'ox';
+  /** Canonical deduplication key (`${kind}:${target}`) for avoiding repeats across retakes */
+  sig?: string;
+  /** True when pulled from the learner's weak / frequently missed word pool */
+  isWeak?: boolean;
+  /** Source chapter number (for cumulative Chapter Test transparency) */
+  fromChapter?: number;
   prompt: G;
   ko?: string;
   rom?: string;
   audio?: string;
   /** Shown on 'ox' speed check questions */
   shownMeaning?: G;
+  /** Real meaning shown on feedback when an O/X question is answered wrong */
+  realMeaning?: G;
   options: { title: string; sub?: string }[];
   answer: number;
   wordId?: string;
 };
+
+export const CHAPTER_TEST_SIZE = 20;
+/** 4 or more mistakes fails the 20-question Chapter Test (0–3 wrong passes). */
+export const CHAPTER_TEST_MAX_WRONG = 3;
+
+/**
+ * Builds a cumulative 20-question Gate Exam for Chapters 3..150 (never pulls Hangul Ch.1–2!).
+ * - Draws ONLY words & sentences from Chapters 3..`chapter` (zero Hangul letter-reading).
+ * - Prioritizes words the learner has missed most frequently (`missedWords` + `wordMissCounts`).
+ * - Mixes cumulative random review across all earlier studied chapters + current chapter.
+ * - Accepts `avoidSigs` from a previous failed attempt so retaking produces a fresh random 20-Q paper.
+ * - Uses 5 varied spoiler-free formats (`meaning`, `korean`, `listen`, `fill`, `ox`) with ZERO duplicates.
+ */
+export function buildCumulativeChapterTest(
+  track: Track,
+  chapter: number,
+  nl: 'id' | 'en',
+  missedWords: string[],
+  wordMissCounts: Record<string, number>,
+  avoidSigs: Set<string> = new Set(),
+): QuizQuestion[] {
+  const curCh = Math.max(3, Math.min(TOTAL_CHAPTERS, Math.floor(chapter)));
+  const startCh = 3; // Strictly skip Hangul Ch. 1–2; start from words & sentences (Basic Lv.2 / Ch.3+)
+
+  // Gather chapters 3..curCh (cap scan at 36 chapters by sampling earlier ones + always including recent 8 chapters)
+  const chapterNums: number[] = [];
+  if (curCh - startCh + 1 <= 36) {
+    for (let c = startCh; c <= curCh; c++) chapterNums.push(c);
+  } else {
+    const recentFrom = Math.max(startCh, curCh - 7);
+    const earlierPool: number[] = [];
+    for (let c = startCh; c < recentFrom; c++) earlierPool.push(c);
+    chapterNums.push(...shuffle(earlierPool).slice(0, 28));
+    for (let c = recentFrom; c <= curCh; c++) chapterNums.push(c);
+  }
+
+  type WordEntry = { w: Word; chNum: number; missScore: number };
+  const byKo = new Map<string, WordEntry>();
+  const studiedChapters: Chapter[] = [];
+
+  for (const cNum of chapterNums) {
+    const ch = getChapter(track, cNum);
+    studiedChapters.push(ch);
+    for (const w of ch.words) {
+      const missScore = (missedWords.includes(w.id) ? 5 : 0) + (wordMissCounts[w.id] ?? 0) * 2;
+      const prev = byKo.get(w.ko);
+      if (!prev || missScore > prev.missScore) {
+        byKo.set(w.ko, { w, chNum: cNum, missScore });
+      }
+    }
+  }
+
+  // Also ensure any missed word belonging to this track (Ch.3..curCh) is always included even when curCh > 38
+  for (const wid of new Set([...missedWords, ...Object.keys(wordMissCounts)])) {
+    const m = /^(general|topik|eps)_c(\d+)_w(\d+)$/.exec(wid);
+    if (!m || m[1] !== track) continue;
+    const cNum = Number(m[2]);
+    if (cNum < startCh || cNum > curCh) continue;
+    const w = lookupWordById(wid);
+    if (!w) continue;
+    const missScore = (missedWords.includes(wid) ? 5 : 0) + (wordMissCounts[wid] ?? 0) * 2;
+    if (missScore <= 0) continue;
+    const prev = byKo.get(w.ko);
+    if (!prev || missScore > prev.missScore) {
+      byKo.set(w.ko, { w, chNum: cNum, missScore });
+    }
+  }
+
+  const allEntries = Array.from(byKo.values());
+  const allWords = allEntries.map((e) => e.w);
+
+  // Partition into Weak/Missed (highest priority), Earlier Cumulative Review, and Current Chapter
+  const weakPool = shuffle(allEntries.filter((e) => e.missScore > 0)).sort((a, b) => b.missScore - a.missScore);
+  const earlierPool = shuffle(allEntries.filter((e) => e.missScore === 0 && e.chNum < curCh));
+  const currentPool = shuffle(allEntries.filter((e) => e.missScore === 0 && e.chNum === curCh));
+
+  const qs: QuizQuestion[] = [];
+  const usedSigs = new Set<string>();
+  const usedPrompts = new Set<string>();
+  const usedFillSent = new Set<string>();
+
+  const oxLabels =
+    nl === 'id'
+      ? [{ title: '⭕ BENAR (O)' }, { title: '❌ SALAH (X)' }]
+      : [{ title: '⭕ TRUE (O)' }, { title: '❌ FALSE (X)' }];
+
+  const tryAddWordQ = (
+    entry: WordEntry,
+    preferredFormats: ('meaning' | 'korean' | 'listen' | 'ox' | 'fill')[],
+    respectAvoid: boolean,
+  ): boolean => {
+    const { w, chNum, missScore } = entry;
+    const distractors = shuffle(allWords.filter((x) => x.ko !== w.ko && x.m[nl] !== w.m[nl])).slice(0, 3);
+    if (distractors.length < 3) return false;
+
+    for (const kind of preferredFormats) {
+      const sig = `${kind}:${w.ko}`;
+      if (usedSigs.has(sig)) continue;
+      if (respectAvoid && avoidSigs.has(sig)) continue;
+
+      if (kind === 'fill') {
+        const clean = w.ko.replace(/[?.!~]+$/g, '');
+        if (!w.ex?.ko || clean.length < 1 || !w.ex.ko.includes(clean)) continue;
+        const sentNorm = w.ex.ko.replace(/\s+/g, '');
+        if (usedFillSent.has(sentNorm)) continue;
+        const blanked = w.ex.ko.replace(clean, '___');
+        const fillDist = distractors.map((d) => d.ko.replace(/[?.!~]+$/g, ''));
+        if (new Set([clean, ...fillDist]).size < 4) continue;
+        const sh = shuffleOptions([clean, ...fillDist].map((t) => ({ title: t })), 0);
+        usedSigs.add(sig);
+        usedFillSent.add(sentNorm);
+        qs.push({
+          id: `ct-${qs.length}-fill`,
+          kind: 'fill',
+          sig,
+          isWeak: missScore > 0,
+          fromChapter: chNum,
+          prompt: w.ex.m,
+          ko: blanked,
+          options: sh.options,
+          answer: sh.answer,
+          wordId: w.id,
+        });
+        return true;
+      }
+
+      if (kind === 'meaning') {
+        const useEx = Boolean(w.ex?.ko) && Math.random() < 0.35;
+        const textKo = useEx ? w.ex!.ko : w.ko;
+        const textRom = useEx ? w.ex!.rom : w.rom;
+        const ansM = useEx ? w.ex!.m : w.m;
+        const dMs = distractors.map((d) => (useEx && d.ex ? d.ex.m : d.m));
+        if (new Set([ansM[nl], ...dMs.map((m) => m[nl])]).size < 4) continue;
+        const sh = shuffleOptions([ansM, ...dMs].map((m) => ({ title: m[nl] })), 0);
+        usedSigs.add(sig);
+        qs.push({
+          id: `ct-${qs.length}-m`,
+          kind: 'meaning',
+          sig,
+          isWeak: missScore > 0,
+          fromChapter: chNum,
+          prompt: { id: 'Pilih arti yang tepat', en: 'Choose the right meaning' },
+          ko: textKo,
+          rom: textRom,
+          audio: textKo,
+          options: sh.options,
+          answer: sh.answer,
+          wordId: w.id,
+        });
+        return true;
+      }
+
+      if (kind === 'korean') {
+        const pKey = `korean:${w.m[nl].toLowerCase()}`;
+        if (usedPrompts.has(pKey)) continue;
+        const sh = shuffleOptions([w, ...distractors].map((x) => ({ title: x.ko })), 0);
+        usedSigs.add(sig);
+        usedPrompts.add(pKey);
+        qs.push({
+          id: `ct-${qs.length}-k`,
+          kind: 'korean',
+          sig,
+          isWeak: missScore > 0,
+          fromChapter: chNum,
+          prompt: { id: `Mana bahasa Korea untuk "${w.m.id}"?`, en: `Which Korean word means "${w.m.en}"?` },
+          options: sh.options,
+          answer: sh.answer,
+          wordId: w.id,
+        });
+        return true;
+      }
+
+      if (kind === 'listen') {
+        const sh = shuffleOptions([w, ...distractors].map((x) => ({ title: x.ko })), 0);
+        usedSigs.add(sig);
+        qs.push({
+          id: `ct-${qs.length}-l`,
+          kind: 'listen',
+          sig,
+          isWeak: missScore > 0,
+          fromChapter: chNum,
+          prompt: { id: 'Dengarkan lalu pilih kata Korea yang tepat', en: 'Listen and pick the right Korean word' },
+          audio: w.ko,
+          options: sh.options,
+          answer: sh.answer,
+          wordId: w.id,
+        });
+        return true;
+      }
+
+      // kind === 'ox'
+      const wantTrue = Math.random() < 0.5;
+      const shown = wantTrue ? w.m : distractors[0].m;
+      usedSigs.add(sig);
+      qs.push({
+        id: `ct-${qs.length}-ox`,
+        kind: 'ox',
+        sig,
+        isWeak: missScore > 0,
+        fromChapter: chNum,
+        prompt: {
+          id: `Benar atau Salah?`,
+          en: `True or False?`,
+        },
+        ko: w.ko,
+        audio: w.ko,
+        shownMeaning: shown,
+        realMeaning: w.m,
+        options: oxLabels,
+        answer: wantTrue ? 0 : 1,
+        wordId: w.id,
+      });
+      return true;
+    }
+    return false;
+  };
+
+  // Pass 1: Add up to 4 chapter fill-in-the-blank sentences from Ch.3..curCh (preferring unseen on retakes)
+  const addChapterFills = (respectAvoid: boolean, maxCount: number) => {
+    for (const ch of shuffle(studiedChapters)) {
+      if (qs.length >= maxCount) break;
+      const sig = `chfill:${ch.num}:${ch.fill.answer}`;
+      const sentNorm = ch.fill.sentence.replace('___', ch.fill.answer).replace(/\s+/g, '');
+      if (usedSigs.has(sig) || usedFillSent.has(sentNorm)) continue;
+      if (respectAvoid && avoidSigs.has(sig)) continue;
+      const opts = [ch.fill.answer, ...ch.fill.distractors];
+      if (new Set(opts).size < 4) continue;
+      const sh = shuffleOptions(opts.map((t) => ({ title: t })), 0);
+      usedSigs.add(sig);
+      usedFillSent.add(sentNorm);
+      qs.push({
+        id: `ct-chfill-${ch.num}`,
+        kind: 'fill',
+        sig,
+        fromChapter: ch.num,
+        prompt: ch.fill.m,
+        ko: ch.fill.sentence,
+        options: sh.options,
+        answer: sh.answer,
+      });
+    }
+  };
+
+  addChapterFills(true, Math.min(4, studiedChapters.length));
+
+  // Pass 2: Prioritize up to 9 weak / frequently-missed words (respecting avoidSigs first so retakes switch format/questions!)
+  const allFormats: ('meaning' | 'korean' | 'listen' | 'ox' | 'fill')[] = ['meaning', 'korean', 'listen', 'fill', 'ox'];
+  let weakAdded = 0;
+  for (const entry of weakPool) {
+    if (qs.length >= CHAPTER_TEST_SIZE || weakAdded >= 9) break;
+    if (tryAddWordQ(entry, shuffle(allFormats), true)) weakAdded++;
+  }
+
+  // Pass 3: Interleave cumulative review from earlier studied chapters (Ch.3..curCh-1) + current chapter
+  const mixedRegular: WordEntry[] = [];
+  const maxLen = Math.max(earlierPool.length, currentPool.length);
+  for (let idx = 0; idx < maxLen; idx++) {
+    if (idx < earlierPool.length) mixedRegular.push(earlierPool[idx]);
+    if (idx < currentPool.length) mixedRegular.push(currentPool[idx]);
+  }
+  for (const entry of mixedRegular) {
+    if (qs.length >= CHAPTER_TEST_SIZE) break;
+    tryAddWordQ(entry, shuffle(allFormats), true);
+  }
+
+  // Pass 4 (for early chapters like Ch.3 with 10 words, or retakes): add DIFFERENT formats on remaining words (still strictly 0 duplicates!)
+  if (qs.length < CHAPTER_TEST_SIZE) {
+    for (const entry of shuffle([...weakPool, ...mixedRegular])) {
+      if (qs.length >= CHAPTER_TEST_SIZE) break;
+      tryAddWordQ(entry, shuffle(allFormats), true);
+    }
+  }
+  // Pass 5 (final safety top-up ignoring avoidSigs if pool is small like Ch.3, still strictly 0 duplicates inside this 20-Q test!)
+  if (qs.length < CHAPTER_TEST_SIZE) {
+    addChapterFills(false, CHAPTER_TEST_SIZE);
+    for (const entry of shuffle([...weakPool, ...allEntries])) {
+      if (qs.length >= CHAPTER_TEST_SIZE) break;
+      tryAddWordQ(entry, shuffle(allFormats), false);
+    }
+  }
+  if (qs.length < CHAPTER_TEST_SIZE) {
+    for (let round = 0; round < 4 && qs.length < CHAPTER_TEST_SIZE; round++) {
+      for (const entry of shuffle(allEntries)) {
+        if (qs.length >= CHAPTER_TEST_SIZE) break;
+        tryAddWordQ(entry, shuffle(allFormats), false);
+      }
+    }
+  }
+
+  return shuffle(qs).slice(0, CHAPTER_TEST_SIZE);
+}
 
 /**
  * Builds strictly non-repeating, randomized assessment questions (3-Chapter Mini Test, Ch.150 Final Exam).
