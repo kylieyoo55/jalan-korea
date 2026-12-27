@@ -148,19 +148,31 @@ function MatchPairs({ words, nl, onComplete }: { words: Word[]; nl: 'id' | 'en';
 
 /* ---------- Sentence Builder Exercise (Step 4) ---------- */
 function SentenceBuilder({
-  prompt, answer, extras, rom, nl, locked, onSubmit,
+  prompt, answer, extras, rom, nl, locked, onSubmit, audio, zone = 'natural',
 }: {
   prompt: string; answer: string[]; extras: string[]; rom: string; nl: 'id' | 'en'; locked: boolean; onSubmit: (ok: boolean) => void;
+  audio?: string; zone?: 'auto' | 'precise' | 'natural';
 }) {
   const tokens = useMemo(() => shuffle([...answer, ...extras]), [answer, extras]);
   const [chosen, setChosen] = useState<number[]>([]);
+  const fullAudio = audio ?? answer.join(' ');
+
+  useEffect(() => {
+    if (fullAudio) sayKorean(fullAudio, { zone });
+  }, [fullAudio, zone]);
 
   return (
     <View style={{ flex: 1 }}>
       <Text style={{ fontSize: 15, fontWeight: '700', color: C.text, textAlign: 'center', marginBottom: 10 }}>{tr('translate', nl)}</Text>
       <Card style={{ padding: 18, marginBottom: 16, alignItems: 'center' }}>
         <Text style={{ fontSize: 18, fontWeight: '700', color: C.text, textAlign: 'center' }}>{prompt}</Text>
-        <Text style={{ fontSize: 12.5, color: C.skyDark, marginTop: 4 }}>{rom}</Text>
+        <Text style={{ fontSize: 12.5, color: C.skyDark, marginTop: 4, textAlign: 'center' }}>{rom}</Text>
+        {fullAudio ? (
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 12 }}>
+            <SpeakerBtn size={42} onPress={() => sayKorean(fullAudio, { zone })} />
+            <SpeakerBtn size={42} slow onPress={() => sayKorean(fullAudio, { zone, rate: 0.65 })} />
+          </View>
+        ) : null}
       </Card>
 
       <View
@@ -191,7 +203,11 @@ function SentenceBuilder({
           label={nl === 'id' ? 'Periksa' : 'Check'}
           arrow={false}
           disabled={chosen.length !== answer.length}
-          onPress={() => onSubmit(chosen.map((i) => tokens[i]).join(' ') === answer.join(' '))}
+          onPress={() => {
+            const ok = chosen.map((i) => tokens[i]).join(' ') === answer.join(' ');
+            if (ok && fullAudio) sayKorean(fullAudio, { zone });
+            onSubmit(ok);
+          }}
         />
       ) : null}
     </View>
@@ -439,6 +455,8 @@ function HangulChapterPlayer({
             answer={cur.answer}
             extras={cur.pieces.filter((p) => !cur.answer.includes(p))}
             rom={`${cur.result} (${cur.rom})`}
+            audio={cur.result}
+            zone="precise"
             nl={nl}
             locked={!!res}
             onSubmit={(ok) => {
