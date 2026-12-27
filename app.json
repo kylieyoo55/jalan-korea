@@ -8,8 +8,7 @@
     "userInterfaceStyle": "light",
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.jalankorea.app",
-      "usesAppleSignIn": true
+      "bundleIdentifier": "com.jalankorea.app"
     },
     "android": {
       "adaptiveIcon": {
@@ -34,7 +33,6 @@
     },
     "plugins": [
       "expo-web-browser",
-      "expo-apple-authentication",
       [
         "expo-audio",
         {

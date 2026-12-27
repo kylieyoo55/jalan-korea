@@ -1,10 +1,8 @@
-// Firebase Auth provider for Jalan Korea v2.0 (Google on Web & Mobile, Apple, Email/Password) + graceful local-only mode.
-import * as AppleAuthentication from 'expo-apple-authentication';
+// Firebase Auth provider for Jalan Korea v2.0 (Google on Web & Mobile, Email/Password) + graceful local-only mode.
 import * as Linking from 'expo-linking';
 import * as WebBrowser from 'expo-web-browser';
 import {
   GoogleAuthProvider,
-  OAuthProvider,
   User,
   createUserWithEmailAndPassword,
   signOut as firebaseSignOut,
@@ -14,7 +12,6 @@ import {
   signInWithEmailAndPassword,
   signInWithPopup,
   signInWithRedirect,
-  updateProfile,
 } from 'firebase/auth';
 import { doc, getDoc } from 'firebase/firestore';
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
@@ -145,35 +142,6 @@ export async function signInWithGoogle() {
   } catch (e) {
     throw new Error(formatAuthError(e));
   }
-}
-
-export async function signInWithApple() {
-  const auth = needAuth();
-  const provider = new OAuthProvider('apple.com');
-  provider.addScope('email');
-  provider.addScope('name');
-  if (Platform.OS === 'web') {
-    try {
-      await signInWithPopup(auth, provider);
-    } catch (e) {
-      const code = (e as { code?: string }).code;
-      if (code === 'auth/popup-blocked') { await signInWithRedirect(auth, provider); return; }
-      if (code === 'auth/popup-closed-by-user') return;
-      throw new Error(formatAuthError(e));
-    }
-    return;
-  }
-  if (Platform.OS !== 'ios') throw new Error('Apple Sign-In is supported on iOS and Web.');
-  const cred = await AppleAuthentication.signInAsync({
-    requestedScopes: [
-      AppleAuthentication.AppleAuthenticationScope.FULL_NAME,
-      AppleAuthentication.AppleAuthenticationScope.EMAIL,
-    ],
-  });
-  if (!cred.identityToken) throw new Error('No identity token from Apple.');
-  const res = await signInWithCredential(auth, provider.credential({ idToken: cred.identityToken }));
-  const name = [cred.fullName?.givenName, cred.fullName?.familyName].filter(Boolean).join(' ');
-  if (name && !res.user.displayName) await updateProfile(res.user, { displayName: name });
 }
 
 export async function signInWithEmail(email: string, password: string) {

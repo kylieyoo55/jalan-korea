@@ -1,5 +1,4 @@
 // Login screen (Momoring layout, Pastel Sky Blue gradient + bouncy 3D Korean Baby Tiger).
-import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import React, { useState } from 'react';
 import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
@@ -7,7 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
 import { CuteTiger } from '../components/CuteTiger';
 import { useScreenSize } from '../components/DeviceFrame';
-import { signInWithApple, signInWithEmail, signInWithGoogle, signUpWithEmail, useAuth } from '../lib/auth';
+import { signInWithEmail, signInWithGoogle, signUpWithEmail, useAuth } from '../lib/auth';
 import { C } from '../theme';
 import { CTA, Card, Img, Screen } from '../ui';
 
@@ -87,7 +86,6 @@ export function LoginScreen() {
             </Text>
 
             <SocialButton disabled={busy} label="Continue with Google" icon={<GoogleLogo />} onPress={() => run(signInWithGoogle)} />
-            <SocialButton disabled={busy} dark label="Continue with Apple" icon={<Ionicons name="logo-apple" size={22} color="#fff" />} onPress={() => run(signInWithApple)} />
 
             <View style={{ flexDirection: 'row', alignItems: 'center', marginVertical: 14 }}>
               <View style={{ flex: 1, height: 1, backgroundColor: C.line }} />
