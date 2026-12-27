@@ -1,7 +1,7 @@
 // Complete 5+1 Chapter Lesson Player + 3-Chapter Mini Test + Ch.150 Final Exam + Tryout Mock Exam + CompleteScreen.
 // Chapter dialogues feature Momoring's Chinese Panda face + Jalan Korea's 3D Baby Tiger face (SpeakerAvatar).
 import { Ionicons } from '@expo/vector-icons';
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import { useScreenSize } from '../components/DeviceFrame';
 import { SpeakerAvatar } from '../components/SpeakerAvatar';
@@ -460,6 +460,238 @@ function HangulChapterPlayer({
   );
 }
 
+function ChapterDialogue({
+  ch,
+  nl,
+  dialogueOpts,
+  res,
+  picked,
+  onPick,
+  onReveal,
+}: {
+  ch: Chapter;
+  nl: 'id' | 'en';
+  dialogueOpts: { options: string[]; answer: number };
+  res: { ok: boolean; answer?: string } | null;
+  picked: number | null;
+  onPick: (idx: number) => void;
+  onReveal: () => void;
+}) {
+  const [shown, setShown] = useState(0);
+  const [activeIdx, setActiveIdx] = useState<number | null>(null);
+  const [autoPlaying, setAutoPlaying] = useState(false);
+  const [showMeaning, setShowMeaning] = useState(true);
+  const seqRef = useRef(0);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lines = ch.dialogue;
+  const allRevealed = shown >= lines.length;
+
+  const clearPending = () => {
+    seqRef.current += 1;
+    if (timerRef.current) {
+      clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+  };
+
+  useEffect(() => () => {
+    clearPending();
+    stopAllSpeech();
+  }, []);
+
+  const speakTurn = (idx: number, chain: boolean) => {
+    const line = lines[idx];
+    if (!line) {
+      setActiveIdx(null);
+      setAutoPlaying(false);
+      return;
+    }
+    clearPending();
+    const token = seqRef.current;
+    setShown((prev) => Math.max(prev, idx + 1));
+    setActiveIdx(idx);
+    setAutoPlaying(chain);
+    setTimeout(onReveal, 60);
+
+    sayKorean(line.ko, {
+      voice: line.voice,
+      zone: 'natural',
+      onDone: () => {
+        if (seqRef.current !== token) return;
+        setActiveIdx(null);
+        if (chain && idx + 1 < lines.length) {
+          timerRef.current = setTimeout(() => {
+            if (seqRef.current !== token) return;
+            speakTurn(idx + 1, true);
+          }, 500);
+        } else {
+          setAutoPlaying(false);
+          setTimeout(onReveal, 80);
+        }
+      },
+    });
+  };
+
+  const pauseAuto = () => {
+    clearPending();
+    stopAllSpeech();
+    setActiveIdx(null);
+    setAutoPlaying(false);
+  };
+
+  const replayAll = () => {
+    setShown(0);
+    speakTurn(0, true);
+  };
+
+  const id = nl === 'id';
+
+  return (
+    <View style={{ flex: 1 }}>
+      <Card style={{ padding: 14, marginBottom: 14, flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+        <View style={{ flex: 1 }}>
+          <Text style={{ fontSize: 12.5, fontWeight: '800', color: C.skyDark }}>
+            {id ? 'DIALOG PANDA & HARIMAU (AUDIO BERGANTIAN)' : 'PANDA & TIGER DIALOGUE (TURN-BY-TURN AUDIO)'}
+          </Text>
+          <Text style={{ fontSize: 12.5, color: C.sub, marginTop: 3 }}>
+            {shown === 0
+              ? (id ? 'Tekan mulai untuk mendengar dialog satu per satu' : 'Tap Start to hear Panda & Tiger speak turn by turn')
+              : (id ? 'Ketuk balon mana saja untuk mendengar ulang' : 'Tap any bubble to replay its voice')}
+          </Text>
+        </View>
+        <Pressable
+          onPress={() => setShowMeaning((v) => !v)}
+          hitSlop={8}
+          style={{ backgroundColor: C.skySoft, borderRadius: 11, paddingHorizontal: 10, paddingVertical: 6 }}
+        >
+          <Text style={{ fontSize: 11.5, fontWeight: '700', color: C.skyDark }}>
+            {showMeaning ? (id ? 'Sembunyi' : 'Hide') : (id ? 'Arti' : 'Meaning')}
+          </Text>
+        </Pressable>
+      </Card>
+
+      {shown === 0 ? (
+        <View style={{ alignItems: 'center', paddingVertical: 22 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 36, marginBottom: 24 }}>
+            <View style={{ alignItems: 'center' }}>
+              <SpeakerAvatar who="panda" size={92} />
+              <Text style={{ fontSize: 15, fontWeight: '800', color: C.text, marginTop: 10 }}>팬더 (Panda)</Text>
+            </View>
+            <View style={{ alignItems: 'center' }}>
+              <SpeakerAvatar who="tiger" size={92} />
+              <Text style={{ fontSize: 15, fontWeight: '800', color: C.text, marginTop: 10 }}>호랑이 (Tiger)</Text>
+            </View>
+          </View>
+          <CTA
+            label={id ? 'Mulai Dialog (Audio Otomatis)' : 'Start Dialogue (Auto Audio)'}
+            icon="volume-high"
+            onPress={() => speakTurn(0, true)}
+            style={{ width: '100%' }}
+          />
+        </View>
+      ) : (
+        <>
+          {lines.slice(0, shown).map((line, li) => {
+            const isTiger = line.who === 'tiger';
+            const isSpeaking = activeIdx === li;
+            return (
+              <View
+                key={li}
+                style={{
+                  flexDirection: 'row', alignItems: 'flex-start',
+                  alignSelf: isTiger ? 'flex-end' : 'flex-start', maxWidth: '94%', marginBottom: 12,
+                }}
+              >
+                {!isTiger ? <SpeakerAvatar who="panda" size={48} /> : null}
+                <View style={{ flexShrink: 1, alignItems: isTiger ? 'flex-end' : 'flex-start' }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 3 }}>
+                    <Text style={{ fontSize: 11.5, fontWeight: '700', color: C.sub }}>{line.name}</Text>
+                    {isSpeaking ? (
+                      <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: C.skySoft, borderRadius: 8, paddingHorizontal: 6, paddingVertical: 1, gap: 3 }}>
+                        <Ionicons name="volume-high" size={11} color={C.skyDark} />
+                        <Text style={{ fontSize: 10.5, fontWeight: '800', color: C.skyDark }}>
+                          {id ? 'Berbicara…' : 'Speaking…'}
+                        </Text>
+                      </View>
+                    ) : null}
+                  </View>
+                  <Tap onPress={() => speakTurn(li, false)}>
+                    <View
+                      style={{
+                        backgroundColor: isTiger ? C.skyBubble : '#fff',
+                        borderRadius: 16,
+                        padding: 12,
+                        borderWidth: isSpeaking ? 2 : 1,
+                        borderColor: isSpeaking ? C.skyDark : 'transparent',
+                        ...shadow,
+                      }}
+                    >
+                      <Text style={{ fontSize: 16.5, fontWeight: '800', color: C.text }}>{line.ko}</Text>
+                      <Text style={{ fontSize: 11.5, color: C.skyDark, marginTop: 2 }}>{line.rom}</Text>
+                      {showMeaning ? <Text style={{ fontSize: 12.5, color: C.sub, marginTop: 3 }}>{line.m[nl]}</Text> : null}
+                    </View>
+                  </Tap>
+                </View>
+                {isTiger ? <SpeakerAvatar who="tiger" size={48} /> : null}
+              </View>
+            );
+          })}
+
+          {!allRevealed ? (
+            <View style={{ flexDirection: 'row', gap: 10, marginTop: 6, marginBottom: 8 }}>
+              {autoPlaying ? (
+                <Pressable
+                  onPress={pauseAuto}
+                  style={{
+                    flex: 1, height: 48, borderRadius: 14, backgroundColor: '#fff',
+                    borderWidth: 1.5, borderColor: C.line, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6,
+                  }}
+                >
+                  <Ionicons name="pause" size={18} color={C.sub} />
+                  <Text style={{ fontSize: 14, fontWeight: '700', color: C.sub }}>{id ? 'Jeda' : 'Pause'}</Text>
+                </Pressable>
+              ) : null}
+              <View style={{ flex: 2 }}>
+                <CTA
+                  label={`${id ? 'Baris berikutnya' : 'Next line'} (${shown}/${lines.length})`}
+                  icon="play"
+                  onPress={() => speakTurn(shown, true)}
+                />
+              </View>
+            </View>
+          ) : (
+            <View style={{ marginTop: 8 }}>
+              <Pressable
+                onPress={autoPlaying ? pauseAuto : replayAll}
+                style={{
+                  alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 6,
+                  backgroundColor: C.skySoft, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 7, marginBottom: 12,
+                }}
+              >
+                <Ionicons name={autoPlaying ? 'stop-circle-outline' : 'refresh'} size={15} color={C.skyDark} />
+                <Text style={{ fontSize: 12.5, fontWeight: '800', color: C.skyDark }}>
+                  {autoPlaying ? (id ? 'Hentikan Audio' : 'Stop Audio') : (id ? 'Putar Ulang Semua Dialog' : 'Replay Full Dialogue')}
+                </Text>
+              </Pressable>
+
+              <Text style={{ fontSize: 15, fontWeight: '800', color: C.text, marginBottom: 10 }}>{ch.dialogueQ.q[nl]}</Text>
+              {dialogueOpts.options.map((opt, idx) => (
+                <Option
+                  key={idx}
+                  n={idx + 1}
+                  title={opt}
+                  onPress={res ? undefined : () => onPick(idx)}
+                  state={!res ? 'idle' : idx === dialogueOpts.answer ? 'correct' : idx === picked ? 'wrong' : 'dim'}
+                />
+              ))}
+            </View>
+          )}
+        </>
+      )}
+    </View>
+  );
+}
+
 function StandardLessonScreen({ track, chapter, step }: { track: Track; chapter: number; step: number }) {
   const { s, addXp, completeStep, recordMissed } = useStore();
   const nav = useNav();
@@ -474,6 +706,7 @@ function StandardLessonScreen({ track, chapter, step }: { track: Track; chapter:
   const [res, setRes] = useState<{ ok: boolean; answer?: string } | null>(null);
   const [picked, setPicked] = useState<number | null>(null);
   const [speaking, setSpeaking] = useState(false);
+  const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
 
   useEffect(() => { preloadSfx(); }, []);
   useEffect(() => {
@@ -556,7 +789,7 @@ function StandardLessonScreen({ track, chapter, step }: { track: Track; chapter:
         </View>
       </View>
 
-      <ScrollView contentContainerStyle={{ flexGrow: 1, padding: 18 }}>
+      <ScrollView ref={scrollRef} contentContainerStyle={{ flexGrow: 1, padding: 18 }}>
         {cur.k === 'flash' ? (
           <View style={{ flex: 1, justifyContent: 'center', paddingTop: 6 }}>
             {/* BIG Convenience Store Tiger peeking right over the white card (exact user reference!) */}
@@ -632,52 +865,20 @@ function StandardLessonScreen({ track, chapter, step }: { track: Track; chapter:
         ) : cur.k === 'match' ? (
           <MatchPairs words={ch.words} nl={nl} onComplete={(ok) => grade(ok, '')} />
         ) : cur.k === 'dialogue' ? (
-          /* Situation Dialogue with Chinese Panda + 3D Korean Baby Tiger Avatars! */
-          <View style={{ flex: 1 }}>
-            <Card style={{ padding: 14, marginBottom: 14 }}>
-              <Text style={{ fontSize: 12.5, fontWeight: '800', color: C.skyDark }}>
-                {nl === 'id' ? 'DIALOG PANDA & HARIMAU (AUDIO ALAMI)' : 'PANDA & TIGER DIALOGUE (NATURAL AUDIO)'}
-              </Text>
-              <Text style={{ fontSize: 13.5, color: C.sub, marginTop: 3 }}>{tr('tapLines', nl)}</Text>
-            </Card>
-
-            {ch.dialogue.map((line, li) => {
-              const isTiger = line.who === 'tiger';
-              return (
-                <View
-                  key={li}
-                  style={{
-                    flexDirection: 'row', alignItems: 'flex-start',
-                    alignSelf: isTiger ? 'flex-end' : 'flex-start', maxWidth: '94%', marginBottom: 12,
-                  }}
-                >
-                  {!isTiger ? <SpeakerAvatar who="panda" size={48} /> : null}
-                  <View style={{ flexShrink: 1, alignItems: isTiger ? 'flex-end' : 'flex-start' }}>
-                    <Text style={{ fontSize: 11.5, fontWeight: '700', color: C.sub, marginBottom: 3 }}>{line.name}</Text>
-                    <Tap onPress={() => sayKorean(line.ko, { voice: line.voice, zone: 'natural' })}>
-                      <View style={{ backgroundColor: isTiger ? C.skyBubble : '#fff', borderRadius: 16, padding: 12, ...shadow }}>
-                        <Text style={{ fontSize: 16.5, fontWeight: '800', color: C.text }}>{line.ko}</Text>
-                        <Text style={{ fontSize: 11.5, color: C.skyDark, marginTop: 2 }}>{line.rom}</Text>
-                        <Text style={{ fontSize: 12.5, color: C.sub, marginTop: 3 }}>{line.m[nl]}</Text>
-                      </View>
-                    </Tap>
-                  </View>
-                  {isTiger ? <SpeakerAvatar who="tiger" size={48} /> : null}
-                </View>
-              );
-            })}
-
-            <Text style={{ fontSize: 15, fontWeight: '800', color: C.text, marginTop: 10, marginBottom: 10 }}>{ch.dialogueQ.q[nl]}</Text>
-            {dialogueOpts.options.map((opt, idx) => (
-              <Option
-                key={idx}
-                n={idx + 1}
-                title={opt}
-                onPress={res ? undefined : () => { setPicked(idx); grade(idx === dialogueOpts.answer, ch.dialogueQ.answer); }}
-                state={!res ? 'idle' : idx === dialogueOpts.answer ? 'correct' : idx === picked ? 'wrong' : 'dim'}
-              />
-            ))}
-          </View>
+          /* Turn-by-turn Situation Dialogue with Panda + Tiger Audio */
+          <ChapterDialogue
+            key={`dlg-${track}-${chapter}-${step}`}
+            ch={ch}
+            nl={nl}
+            dialogueOpts={dialogueOpts}
+            res={res}
+            picked={picked}
+            onPick={(idx) => {
+              setPicked(idx);
+              grade(idx === dialogueOpts.answer, ch.dialogueQ.answer);
+            }}
+            onReveal={() => scrollRef.current?.scrollToEnd({ animated: true })}
+          />
         ) : cur.k === 'fill' ? (
           <View style={{ flex: 1 }}>
             <View style={{ alignItems: 'center', marginBottom: -12, zIndex: 3 }}>
