@@ -524,8 +524,37 @@ export function HomeScreen() {
                 <Text style={{ fontSize: 13, fontWeight: '800', color: C.skyDark }}>
                   {levelOfChapter(track, chNum).short[nl]} · {nl === 'id' ? `Bab ${chNum}` : `Ch. ${chNum}`}
                 </Text>
-                <Pressable onPress={() => nav.push({ name: 'hangul' })} style={{ backgroundColor: C.skySoft, borderRadius: 8, paddingHorizontal: 8, paddingVertical: 2 }}>
-                  <Text style={{ fontSize: 11.5, fontWeight: '700', color: C.skyDark }}>가 {nl === 'id' ? 'Lab Hangul' : 'Hangul Lab'}</Text>
+                <Pressable
+                  onPress={() => nav.push({ name: 'hangul' })}
+                  style={({ pressed }) => ({
+                    borderRadius: 999,
+                    overflow: 'hidden',
+                    opacity: pressed ? 0.85 : 1,
+                    shadowColor: '#F97316',
+                    shadowOpacity: 0.32,
+                    shadowRadius: 6,
+                    shadowOffset: { width: 0, height: 3 },
+                    elevation: 4,
+                  })}
+                >
+                  <LinearGradient
+                    colors={['#FF8A3D', '#FF5B6B']}
+                    start={{ x: 0, y: 0 }}
+                    end={{ x: 1, y: 0 }}
+                    style={{
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      paddingHorizontal: 11,
+                      paddingVertical: 4.5,
+                      borderRadius: 999,
+                      gap: 4,
+                    }}
+                  >
+                    <Text style={{ fontSize: 12, fontWeight: '900', color: '#fff', letterSpacing: 0.2 }}>
+                      가 {nl === 'id' ? 'Lab Hangul' : 'Hangul Lab'}
+                    </Text>
+                    <Ionicons name="chevron-forward" size={12.5} color="#fff" />
+                  </LinearGradient>
                 </Pressable>
               </View>
               <Text style={{ fontSize: 20, fontWeight: '800', color: C.text, marginTop: 3 }}>{ch.hook}</Text>
