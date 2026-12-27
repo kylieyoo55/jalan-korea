@@ -23,7 +23,13 @@ import { googleTtsOn } from '../googleTts';
 import { tr } from '../i18n';
 import type { ImgKey } from '../images';
 import { signOut, useAuth } from '../lib/auth';
-import { planLabel } from '../lib/accessControl';
+import {
+  canAccessChapter,
+  canAccessMockTest,
+  canAccessTrack,
+  planLabel,
+  type PlanType,
+} from '../lib/accessControl';
 import { Tab, useNav } from '../nav';
 import { todayIdx, useDisplayName, useStore, useSubscription } from '../store';
 import { C, shadow } from '../theme';
@@ -247,7 +253,7 @@ function ChapterRoadmap({
 /* ---------- Level-Organized Horizontal Strip (Momoring-style CEFR & Exam Levels) ---------- */
 function ChapterStrip({ track }: { track: Track }) {
   const { s, setTrackChapter } = useStore();
-  const { isAdmin } = useAuth();
+  const { sub, isAdmin, plan } = useSubscription();
   const nav = useNav();
   const nl = s.nl;
   const activeCh = s.currentChapter[track];
@@ -311,17 +317,27 @@ function ChapterStrip({ track }: { track: Track }) {
           const steps = s.chapterSteps[`${track}:${num}`] ?? 0;
           const isCur = num === activeCh;
           const isDone = steps >= 6;
+          const planOk = canAccessChapter(sub, num, track, isAdmin);
           const cp = checkpointAfterChapter(track, num);
           const cpPassed = cp ? s.checkpointsPassed.includes(cp.id) : false;
 
           return (
             <React.Fragment key={num}>
-              <Tap onPress={() => setTrackChapter(track, num)}>
+              <Tap
+                onPress={() => {
+                  if (!planOk) {
+                    nav.push({ name: 'pricing', reason: 'node', recommended: plan === 'free' ? 'pro' : 'plus' });
+                    return;
+                  }
+                  setTrackChapter(track, num);
+                }}
+              >
                 <View
                   style={{
                     width: 152, padding: 12, borderRadius: 16,
                     backgroundColor: isCur ? C.sky : '#fff',
                     borderWidth: 1.5, borderColor: isCur ? C.sky : isDone ? C.greenLine : C.line,
+                    opacity: planOk ? 1 : 0.72,
                     ...shadow,
                   }}
                 >
@@ -329,7 +345,9 @@ function ChapterStrip({ track }: { track: Track }) {
                     <Text style={{ fontSize: 12, fontWeight: '800', color: isCur ? '#F2F9FF' : C.skyDark }}>
                       {nl === 'id' ? `Bab ${num}` : `Chapter ${num}`}
                     </Text>
-                    {isDone ? (
+                    {!planOk ? (
+                      <Ionicons name="lock-closed" size={14} color={isCur ? '#E0F2FE' : C.muted} />
+                    ) : isDone ? (
                       <Ionicons name="checkmark-circle" size={16} color={isCur ? '#fff' : C.green} />
                     ) : num > unlocked ? (
                       <Text style={{ fontSize: 10.5, fontWeight: '700', color: isCur ? '#BAE6FD' : C.muted }}>{steps}/6</Text>
@@ -348,7 +366,15 @@ function ChapterStrip({ track }: { track: Track }) {
 
               {/* Inline 3-Chapter Check Test card (Ch. 3, 6, 9, ..., 147) & Ch. 150 Final Comprehensive Exam */}
               {cp ? (
-                <Tap onPress={() => nav.push({ name: 'checkpoint', checkpointId: cp.id })}>
+                <Tap
+                  onPress={() => {
+                    if (!planOk) {
+                      nav.push({ name: 'pricing', reason: 'node', recommended: plan === 'free' ? 'pro' : 'plus' });
+                      return;
+                    }
+                    nav.push({ name: 'checkpoint', checkpointId: cp.id });
+                  }}
+                >
                   <View
                     style={{
                       width: cp.kind === 'final' ? 168 : 136,
@@ -389,7 +415,7 @@ function ChapterStrip({ track }: { track: Track }) {
 export function HomeScreen() {
   const displayName = useDisplayName();
   const { s, set } = useStore();
-  const { trialActive, trialDaysLeft } = useSubscription();
+  const { sub, isAdmin, plan, trialActive, trialDaysLeft } = useSubscription();
   const nav = useNav();
   const ins = useSafeAreaInsets();
   const { isTablet } = useLayoutMode();
@@ -401,9 +427,26 @@ export function HomeScreen() {
   const chNum = s.currentChapter[track];
   const ch = getChapter(track, chNum);
   const done = s.chapterSteps[`${track}:${chNum}`] ?? 0;
+  const chPlanOk = canAccessChapter(sub, chNum, track, isAdmin);
   const cp = checkpointAfterChapter(track, chNum);
   const cpReady = !!cp && done >= 6 && !s.checkpointsPassed.includes(cp.id);
   const t = todayIdx();
+
+  const openStepGated = (stepIdx: number) => {
+    if (!chPlanOk) {
+      nav.push({ name: 'pricing', reason: 'node', recommended: plan === 'free' ? 'pro' : 'plus' });
+      return;
+    }
+    nav.push({ name: 'lesson', track, chapter: chNum, step: stepIdx });
+  };
+
+  const switchTrackGated = (target: Track) => {
+    if (!canAccessTrack(sub, target, isAdmin)) {
+      nav.push({ name: 'pricing', reason: 'track', recommended: 'plus' });
+      return;
+    }
+    set({ track: target });
+  };
 
   return (
     <View style={{ flex: 1, backgroundColor: C.bg }}>
@@ -508,13 +551,25 @@ export function HomeScreen() {
             <CTA
               label={cp.kind === 'final' ? tr('finalExamReady', nl) : `${tr('miniTestReady', nl)} (${cp.title[nl]})`}
               icon="school"
-              onPress={() => nav.push({ name: 'checkpoint', checkpointId: cp.id })}
+              onPress={() => {
+                if (!chPlanOk) {
+                  nav.push({ name: 'pricing', reason: 'node', recommended: plan === 'free' ? 'pro' : 'plus' });
+                  return;
+                }
+                nav.push({ name: 'checkpoint', checkpointId: cp.id });
+              }}
             />
           ) : (
             <CTA
-              label={done > 0 && done < 6 ? `${tr('continueLearning', nl)} · Step ${done + 1}/6` : tr('startLearning', nl)}
-              icon="play"
-              onPress={() => nav.push({ name: 'lesson', track, chapter: chNum, step: done >= 6 ? 0 : done })}
+              label={
+                !chPlanOk
+                  ? (nl === 'id' ? '👑 Buka Bab Ini dengan Pro' : '👑 Unlock Chapter with Pro')
+                  : done > 0 && done < 6
+                    ? `${tr('continueLearning', nl)} · Step ${done + 1}/6`
+                    : tr('startLearning', nl)
+              }
+              icon={chPlanOk ? 'play' : 'lock-closed'}
+              onPress={() => openStepGated(done >= 6 ? 0 : done)}
             />
           )}
         </Card>
@@ -524,7 +579,7 @@ export function HomeScreen() {
           done={done}
           chapterNum={chNum}
           chapterHook={ch.hook}
-          onOpenStep={(stepIdx) => nav.push({ name: 'lesson', track, chapter: chNum, step: stepIdx })}
+          onOpenStep={openStepGated}
         />
 
         {/* 150-Chapter Strip + 3-Chapter Check Tests + Ch.150 Final Exam */}
@@ -548,7 +603,7 @@ export function HomeScreen() {
                 </Pressable>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7, marginTop: 6, flexWrap: 'wrap' }}>
                   <Pressable
-                    onPress={() => set({ track: 'topik' })}
+                    onPress={() => switchTrackGated('topik')}
                     style={{
                       flexDirection: 'row', alignItems: 'center',
                       backgroundColor: '#EEF2FF', borderWidth: 1, borderColor: '#C7D2FE',
@@ -559,7 +614,7 @@ export function HomeScreen() {
                     <Text style={{ fontSize: 11.5, fontWeight: '800', color: '#4F46E5' }}>TOPIK</Text>
                   </Pressable>
                   <Pressable
-                    onPress={() => set({ track: 'eps' })}
+                    onPress={() => switchTrackGated('eps')}
                     style={{
                       flexDirection: 'row', alignItems: 'center',
                       backgroundColor: '#E6F7F4', borderWidth: 1, borderColor: '#99F6E4',
@@ -582,11 +637,11 @@ export function HomeScreen() {
         ) : (
           <Card style={{ marginHorizontal: 16, marginTop: 14, paddingVertical: 14, paddingHorizontal: 14 }}>
             <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-              <Pressable onPress={() => set({ track: 'general' })} style={{ width: 68, height: 60, alignItems: 'center', justifyContent: 'center', marginRight: 12 }}>
+              <Pressable onPress={() => switchTrackGated('general')} style={{ width: 68, height: 60, alignItems: 'center', justifyContent: 'center', marginRight: 12 }}>
                 <Mascot k="tiger_study" width={64} />
               </Pressable>
               <View style={{ flex: 1 }}>
-                <Pressable onPress={() => set({ track: 'general' })}>
+                <Pressable onPress={() => switchTrackGated('general')}>
                   <Text style={{ fontSize: 11.5, fontWeight: '700', color: C.skyDark }}>
                     {nl === 'id' ? 'Ganti ke Umum' : 'Change to General'}
                   </Text>
@@ -596,7 +651,7 @@ export function HomeScreen() {
                 </Pressable>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7, marginTop: 6, flexWrap: 'wrap' }}>
                   <Pressable
-                    onPress={() => set({ track: 'general' })}
+                    onPress={() => switchTrackGated('general')}
                     style={{
                       flexDirection: 'row', alignItems: 'center',
                       backgroundColor: C.skySoft, borderWidth: 1, borderColor: C.skyPastel,
@@ -609,7 +664,7 @@ export function HomeScreen() {
                     </Text>
                   </Pressable>
                   <Pressable
-                    onPress={() => set({ track: track === 'topik' ? 'eps' : 'topik' })}
+                    onPress={() => switchTrackGated(track === 'topik' ? 'eps' : 'topik')}
                     style={{
                       flexDirection: 'row', alignItems: 'center',
                       backgroundColor: '#F8FAFC', borderWidth: 1, borderColor: C.line,
@@ -623,7 +678,7 @@ export function HomeScreen() {
                 </View>
               </View>
               <Pressable
-                onPress={() => set({ track: 'general' })}
+                onPress={() => switchTrackGated('general')}
                 style={{ width: 38, height: 38, borderRadius: 19, backgroundColor: C.skySoft, alignItems: 'center', justifyContent: 'center', marginLeft: 8 }}
               >
                 <Ionicons name="swap-horizontal" size={20} color={C.skyDark} />
@@ -726,6 +781,7 @@ const EXAM_LEVEL_BANDS: Record<(typeof EXAMS)[number], ExamLevelBand[]> = {
 
 export function TryoutScreen() {
   const { s } = useStore();
+  const { sub, isAdmin, plan } = useSubscription();
   const nav = useNav();
   const nl = s.nl;
   const [exam, setExam] = useState<(typeof EXAMS)[number]>(s.track === 'eps' ? 'EPS-TOPIK' : 'TOPIK I');
@@ -794,17 +850,27 @@ export function TryoutScreen() {
         {sets.map((num) => {
           const score = s.mockDone[`${exam}:${num}`];
           const passed = score !== undefined && score >= 70;
+          const mockOk = canAccessMockTest(sub, num, isAdmin);
           return (
-            <Pressable key={num} onPress={() => nav.push({ name: 'mock', exam, setNum: num })}>
-              <Card style={{ marginTop: 10, padding: 14, flexDirection: 'row', alignItems: 'center' }}>
+            <Pressable
+              key={num}
+              onPress={() =>
+                mockOk
+                  ? nav.push({ name: 'mock', exam, setNum: num })
+                  : nav.push({ name: 'pricing', reason: 'mock', recommended: plan === 'free' ? 'pro' : 'plus' })
+              }
+            >
+              <Card style={{ marginTop: 10, padding: 14, flexDirection: 'row', alignItems: 'center', opacity: mockOk ? 1 : 0.72 }}>
                 <View
                   style={{
                     width: 44, height: 44, borderRadius: 12,
-                    backgroundColor: passed ? C.greenBg : C.skySoft,
+                    backgroundColor: !mockOk ? '#F1F5F9' : passed ? C.greenBg : C.skySoft,
                     alignItems: 'center', justifyContent: 'center', marginRight: 12,
                   }}
                 >
-                  {passed ? (
+                  {!mockOk ? (
+                    <Ionicons name="lock-closed" size={19} color={C.muted} />
+                  ) : passed ? (
                     <Ionicons name="checkmark-circle" size={22} color={C.green} />
                   ) : (
                     <Text style={{ fontSize: 15, fontWeight: '800', color: C.skyDark }}>{num}</Text>
@@ -815,14 +881,16 @@ export function TryoutScreen() {
                     {exam} · {nl === 'id' ? `Tryout #${num}` : `Mock Test #${num}`}
                   </Text>
                   <Text style={{ fontSize: 12.5, color: C.sub, marginTop: 2 }}>
-                    {score !== undefined
-                      ? `${nl === 'id' ? 'Skor terbaik' : 'Best score'}: ${score}%`
-                      : nl === 'id'
-                        ? '20 soal · Mendengar, kosakata & tata bahasa'
-                        : '20 questions · Listening, vocab & grammar'}
+                    {!mockOk
+                      ? (nl === 'id' ? 'Upgrade Pro/Plus untuk membuka paket ini' : 'Upgrade to Pro/Plus to unlock this mock set')
+                      : score !== undefined
+                        ? `${nl === 'id' ? 'Skor terbaik' : 'Best score'}: ${score}%`
+                        : nl === 'id'
+                          ? '20 soal · Mendengar, kosakata & tata bahasa'
+                          : '20 questions · Listening, vocab & grammar'}
                   </Text>
                 </View>
-                <Ionicons name="chevron-forward" size={18} color={C.muted} />
+                <Ionicons name={mockOk ? 'chevron-forward' : 'lock-closed'} size={18} color={C.muted} />
               </Card>
             </Pressable>
           );
@@ -837,7 +905,7 @@ export function TryoutScreen() {
 export function ProfileScreen() {
   const { s, set, reset } = useStore();
   const { session, isAdmin } = useAuth();
-  const { plan, trialActive, trialDaysLeft } = useSubscription();
+  const { sub, setSub, plan, trialActive, trialDaysLeft } = useSubscription();
   const displayName = useDisplayName();
   const nav = useNav();
   const nl = s.nl;
@@ -963,6 +1031,34 @@ export function ProfileScreen() {
             <Switch value={s.sound} onValueChange={(v) => set({ sound: v })} trackColor={{ true: C.sky, false: '#CBD5E1' }} />
           </View>
         </Card>
+
+        {/* Admin-only Plan Preview Simulator (identical to Momoring) */}
+        {isAdmin ? (
+          <Card style={{ marginTop: 14, padding: 14 }}>
+            <Text style={{ fontSize: 13.5, fontWeight: '800', color: C.text, marginBottom: 8 }}>
+              🛡️ {nl === 'id' ? 'Admin · Simulasi Paket (Paywall Preview)' : 'Admin · Plan Preview Simulator'}
+            </Text>
+            <View style={{ flexDirection: 'row', gap: 6 }}>
+              {([null, 'free', 'pro', 'plus'] as (PlanType | null)[]).map((pOpt) => {
+                const on = (sub.simPlan ?? null) === pOpt;
+                return (
+                  <Pressable
+                    key={pOpt ?? 'admin'}
+                    onPress={() => setSub({ simPlan: pOpt })}
+                    style={{
+                      flex: 1, paddingVertical: 8, borderRadius: 10, alignItems: 'center',
+                      backgroundColor: on ? C.skyDark : C.skySoft,
+                    }}
+                  >
+                    <Text style={{ fontSize: 11.5, fontWeight: '800', color: on ? '#fff' : C.sub }}>
+                      {pOpt === null ? 'Admin' : pOpt.toUpperCase()}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </Card>
+        ) : null}
 
         <View style={{ marginTop: 18, gap: 10 }}>
           <Pressable

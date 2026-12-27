@@ -18,10 +18,11 @@ import {
   type DramaMatchPair,
 } from '../data/kdrama';
 import { IMG } from '../images';
+import { canAccessDramaScenario } from '../lib/accessControl';
 import { shuffle } from '../lib/shuffle';
 import { useNav } from '../nav';
 import { playSfx } from '../sfx';
-import { useStore } from '../store';
+import { useStore, useSubscription } from '../store';
 import { C, shadow } from '../theme';
 import type { DramaLine, DramaScene } from '../types';
 import { Block, CTA, Card, FullMascot, Mascot, Option, Progress, RoundIcon, Screen, SpeakerBtn, Tap, sayKorean, st, stopAllSpeech } from '../ui';
@@ -33,32 +34,53 @@ const KDRAMA_SPEECH_RATE = 0.85;
 
 function SceneRow({ sc, indexInGroup }: { sc: DramaScene; indexInGroup: number }) {
   const { s } = useStore();
+  const { sub, isAdmin, plan } = useSubscription();
   const nav = useNav();
   const nl = s.nl;
   const passed = s.kdramaPassed.includes(sc.id);
   const groupScenes = scenesInGroup(sc.group);
+  const planOk = canAccessDramaScenario(sub, indexInGroup, isAdmin);
   const open = indexInGroup === 0 || s.kdramaPassed.includes(groupScenes[indexInGroup - 1].id);
 
+  const onPress = !planOk
+    ? () => nav.push({ name: 'pricing', reason: 'drama', recommended: plan === 'free' ? 'pro' : 'plus' })
+    : open
+      ? () => nav.push({ name: 'kdramaScene', id: sc.id })
+      : undefined;
+
   return (
-    <Tap onPress={open ? () => nav.push({ name: 'kdramaScene', id: sc.id }) : undefined} style={{ marginBottom: 12 }}>
-      <View style={[st.card, { padding: 16, flexDirection: 'row', alignItems: 'center', opacity: open ? 1 : 0.62 }]}>
+    <Tap onPress={onPress} style={{ marginBottom: 12 }}>
+      <View style={[st.card, { padding: 16, flexDirection: 'row', alignItems: 'center', opacity: planOk && open ? 1 : 0.65 }]}>
         <View
           style={{
             width: 46, height: 46, borderRadius: 23,
-            backgroundColor: passed ? C.green : open ? C.skySoft : '#E2E8F0',
+            backgroundColor: !planOk ? '#FEF3C7' : passed ? C.green : open ? C.skySoft : '#E2E8F0',
             alignItems: 'center', justifyContent: 'center', marginRight: 14,
           }}
         >
-          <Ionicons name={passed ? 'checkmark' : open ? 'film' : 'lock-closed'} size={22} color={passed ? '#fff' : open ? C.skyDark : C.muted} />
+          <Ionicons
+            name={!planOk ? 'lock-closed' : passed ? 'checkmark' : open ? 'film' : 'lock-closed'}
+            size={22}
+            color={!planOk ? '#B45309' : passed ? '#fff' : open ? C.skyDark : C.muted}
+          />
         </View>
         <View style={{ flex: 1 }}>
-          <Text style={{ fontSize: 12, fontWeight: '700', color: C.skyDark }}>
-            EP.{indexInGroup + 1} · {sc.sub[nl]}
-          </Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+            <Text style={{ fontSize: 12, fontWeight: '700', color: C.skyDark }}>
+              EP.{indexInGroup + 1} · {sc.sub[nl]}
+            </Text>
+            {!planOk ? (
+              <View style={{ backgroundColor: '#FEF3C7', borderRadius: 6, paddingHorizontal: 6, paddingVertical: 1 }}>
+                <Text style={{ fontSize: 10, fontWeight: '800', color: '#B45309' }}>
+                  {indexInGroup < 5 ? 'PRO' : 'PLUS'}
+                </Text>
+              </View>
+            ) : null}
+          </View>
           <Text style={{ fontSize: 18, fontWeight: '800', color: C.text, marginTop: 2 }}>{sc.title}</Text>
           <Text style={{ fontSize: 12.5, color: C.sub, marginTop: 1 }}>{sc.rom}</Text>
         </View>
-        <Ionicons name={open ? 'chevron-forward' : 'lock-closed'} size={20} color={C.muted} />
+        <Ionicons name={planOk && open ? 'chevron-forward' : 'lock-closed'} size={20} color={C.muted} />
       </View>
     </Tap>
   );
@@ -66,6 +88,7 @@ function SceneRow({ sc, indexInGroup }: { sc: DramaScene; indexInGroup: number }
 
 export function KDramaScreen() {
   const { s } = useStore();
+  const { sub, isAdmin, plan } = useSubscription();
   const nav = useNav();
   const nl = s.nl;
   const { width } = useScreenSize();
@@ -73,6 +96,8 @@ export function KDramaScreen() {
   const tileW = cols === 3 ? '31.5%' : '48.5%';
   const passedCount = KDRAMA_SCENES.filter((x) => s.kdramaPassed.includes(x.id)).length;
   const next = KDRAMA_SCENES.find((x) => !s.kdramaPassed.includes(x.id)) ?? KDRAMA_SCENES[0];
+  const nextIdxInGroup = scenesInGroup(next.group).findIndex((x) => x.id === next.id);
+  const nextPlanOk = canAccessDramaScenario(sub, Math.max(0, nextIdxInGroup), isAdmin);
 
   return (
     <Screen>
@@ -88,7 +113,14 @@ export function KDramaScreen() {
         <View style={{ alignItems: 'center', marginTop: 8, marginBottom: -12, zIndex: 3 }}>
           <Mascot k="tiger_peek" width={200} />
         </View>
-        <Tap onPress={() => nav.push({ name: 'kdramaScene', id: next.id })} style={{ marginBottom: 14 }}>
+        <Tap
+          onPress={() =>
+            nextPlanOk
+              ? nav.push({ name: 'kdramaScene', id: next.id })
+              : nav.push({ name: 'pricing', reason: 'drama', recommended: plan === 'free' ? 'pro' : 'plus' })
+          }
+          style={{ marginBottom: 14 }}
+        >
           <View style={[st.card, { paddingVertical: 13, paddingHorizontal: 16, flexDirection: 'row', alignItems: 'center', backgroundColor: C.sky }]}>
             <Ionicons name="play-circle" size={36} color="#fff" style={{ marginRight: 12 }} />
             <View style={{ flex: 1 }}>

@@ -9,9 +9,10 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Bubble, Flag, Stage } from '../art';
 import { tr } from '../i18n';
 import type { ImgKey } from '../images';
+import { useAuth } from '../lib/auth';
 import { useNav } from '../nav';
 import { playSfx } from '../sfx';
-import { useStore } from '../store';
+import { useStore, useSubscription } from '../store';
 import { C } from '../theme';
 import { TRACK_META, type G, type NL, type Track } from '../types';
 import { CTA, Card, FlatCTA, Mascot, Option, Progress, RoundIcon, Screen, SpeakerBtn, Tap, sayKorean, st } from '../ui';
@@ -98,6 +99,7 @@ export function NativeScreen() {
 /* ---------- Step 2: Choose Korean Track (General 150 / TOPIK 150 / EPS-TOPIK 150) ---------- */
 export function TrackScreen() {
   const { s, set } = useStore();
+  const { isAdmin } = useAuth();
   const nav = useNav();
   const nl = s.nl;
   const [track, setTrack] = useState<Track>(s.track);
@@ -124,9 +126,11 @@ export function TrackScreen() {
                   <View style={{ flex: 1 }}>
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                       <Text style={{ fontSize: 18, fontWeight: '800', color: C.text }}>{meta.name[nl]}</Text>
-                      <View style={{ backgroundColor: C.skySoft, borderRadius: 8, paddingHorizontal: 8, paddingVertical: 2 }}>
-                        <Text style={{ fontSize: 11, fontWeight: '800', color: C.skyDark }}>{meta.badge}</Text>
-                      </View>
+                      {isAdmin ? (
+                        <View style={{ backgroundColor: C.skySoft, borderRadius: 8, paddingHorizontal: 8, paddingVertical: 2 }}>
+                          <Text style={{ fontSize: 11, fontWeight: '800', color: C.skyDark }}>{meta.badge}</Text>
+                        </View>
+                      ) : null}
                     </View>
                     <Text style={{ fontSize: 13, color: C.sub, marginTop: 4 }}>{meta.desc[nl]}</Text>
                     <Text style={{ fontSize: 11.5, color: C.skyDark, fontWeight: '600', marginTop: 4 }}>{c.tag}</Text>
@@ -154,13 +158,15 @@ export function TrackScreen() {
 /* ---------- Step 3: Starting Level OR Quick Placement Test ---------- */
 export function LevelScreen() {
   const { s, set, setTrackChapter } = useStore();
+  const { setSub } = useSubscription();
+  const { isAdmin } = useAuth();
   const nav = useNav();
   const nl = s.nl;
   const [ch, setCh] = useState(1);
 
   const levels: { ch: number; icon: ImgKey; title: string; sub: string }[] = [
     { ch: 1, icon: 'icon_basics', title: tr('startHangul', nl), sub: tr('startHangulSub', nl) },
-    { ch: 3, icon: 'icon_beginner', title: nl === 'id' ? 'Dasar · Sudah Bisa Hangul (Bab 3)' : 'Basic · I Can Read Hangul (Ch. 3)', sub: tr('startElemSub', nl) },
+    { ch: 3, icon: 'icon_beginner', title: nl === 'id' ? `Dasar · Sudah Bisa Hangul${isAdmin ? ' (Bab 3)' : ''}` : `Basic · I Can Read Hangul${isAdmin ? ' (Ch. 3)' : ''}`, sub: tr('startElemSub', nl) },
     { ch: 51, icon: 'icon_intermediate', title: tr('startMid', nl), sub: tr('startMidSub', nl) },
     { ch: 101, icon: 'icon_advanced', title: tr('startAdv', nl), sub: tr('startAdvSub', nl) },
   ];
@@ -212,6 +218,7 @@ export function LevelScreen() {
           label={tr('startLearning', nl)}
           onPress={() => {
             setTrackChapter(s.track, ch);
+            setSub({ activeTrack: s.track });
             set({ onboarded: true });
             nav.reset({ name: 'tabs', tab: 'learn' });
           }}
@@ -283,6 +290,7 @@ const PLACEMENT_QS: { ko: string; audio: string; q: G; opts: G[]; ans: number }[
 
 export function LevelTestScreen() {
   const { s, set, setTrackChapter } = useStore();
+  const { setSub } = useSubscription();
   const nav = useNav();
   const nl = s.nl;
   const [i, setI] = useState(0);
@@ -321,6 +329,7 @@ export function LevelTestScreen() {
             style={{ width: '100%', marginTop: 28 }}
             onPress={() => {
               setTrackChapter(s.track, placedChapter);
+              setSub({ activeTrack: s.track });
               set({ onboarded: true });
               nav.reset({ name: 'tabs', tab: 'learn' });
             }}
