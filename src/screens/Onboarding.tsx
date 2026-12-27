@@ -166,7 +166,7 @@ export function LevelScreen() {
 
   const levels: { ch: number; icon: ImgKey; title: string; sub: string }[] = [
     { ch: 1, icon: 'icon_basics', title: tr('startHangul', nl), sub: tr('startHangulSub', nl) },
-    { ch: 3, icon: 'icon_beginner', title: nl === 'id' ? `Dasar · Sudah Bisa Hangul${isAdmin ? ' (Bab 3)' : ''}` : `Basic · I Can Read Hangul${isAdmin ? ' (Ch. 3)' : ''}`, sub: tr('startElemSub', nl) },
+    { ch: 3, icon: 'icon_elementary', title: nl === 'id' ? `Dasar · Sudah Bisa Hangul${isAdmin ? ' (Bab 3)' : ''}` : `Basic · I Can Read Hangul${isAdmin ? ' (Ch. 3)' : ''}`, sub: tr('startElemSub', nl) },
     { ch: 51, icon: 'icon_intermediate', title: tr('startMid', nl), sub: tr('startMidSub', nl) },
     { ch: 101, icon: 'icon_advanced', title: tr('startAdv', nl), sub: tr('startAdvSub', nl) },
   ];
