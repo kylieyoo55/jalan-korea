@@ -276,6 +276,17 @@ export type DramaQuizItem =
       voice?: Voice;
       options: { title: string; sub?: string }[];
       answer: number;
+    }
+  | {
+      kind: 'ox';
+      id: string;
+      ko: string;
+      rom?: string;
+      audio?: string;
+      voice?: Voice;
+      shownMeaning: G;
+      realMeaning: G;
+      isTrue: boolean;
     };
 
 /**
@@ -458,11 +469,34 @@ export function buildKDramaQuiz(sc: DramaScene, nl: NL): DramaQuizItem[] {
     pairs: match4Pairs.slice(0, 3),
   };
 
-  // Choice 1: Fast short vocab check (1-word Korean -> 4 crisp short meanings!)
-  const vocabList = sc.vocab ?? [];
-  const targetVocab = vocabList[0] ?? { ko: sc.expr[0].real, rom: sc.expr[0].rom, m: sc.expr[0].m };
+  const norm = (s: string) => s.replace(/[.,?!~\s]+/g, '').trim();
+  const usedTargets = new Set<string>();
+
+  // Reserve concise reply partner line FIRST so story/listen/ox/build never collide with replyQ!
+  const partnerLine = sc.lines.find((l) => l.ko === sc.replyQ.partner);
+  const partnerVoice = partnerLine ? LOOK_VOICE[sc.cast[partnerLine.who].look] : voiceA;
+  const shortPartner = concisePartnerLine(sc.replyQ.partner);
+  usedTargets.add(norm(shortPartner));
+  const shortReplies = sc.replyQ.opts.map(conciseReplyChoice);
+  const rSh = shuffleOptions(shortReplies.map((t) => ({ title: t, sub: romanizeKorean(t) })), 0);
+  const replyQ: DramaQuizItem = {
+    kind: 'choice',
+    id: 'reply',
+    prompt: { id: 'Pilih balasan yang paling alami!', en: 'Pick the most natural reply!' },
+    ko: shortPartner,
+    rom: romanizeKorean(shortPartner),
+    audio: shortPartner,
+    voice: partnerVoice,
+    options: rSh.options,
+    answer: rSh.answer,
+  };
+
+  // Pick a unique vocab word for Choice 1
+  const vocabList = shuffle(sc.vocab ?? []);
+  const targetVocab = vocabList.find((v) => !usedTargets.has(norm(v.ko))) ?? vocabList[0] ?? { ko: sc.expr[0].real, rom: sc.expr[0].rom, m: sc.expr[0].m };
+  usedTargets.add(norm(targetVocab.ko));
   const vocabDistractors: string[] = [conciseMeaning(targetVocab.m[nl])];
-  for (const v of shuffle(vocabList.slice(1))) {
+  for (const v of shuffle(vocabList.filter((x) => norm(x.ko) !== norm(targetVocab.ko)))) {
     if (vocabDistractors.length >= 4) break;
     const cm = conciseMeaning(v.m[nl]);
     if (!vocabDistractors.includes(cm)) vocabDistractors.push(cm);
@@ -485,10 +519,17 @@ export function buildKDramaQuiz(sc: DramaScene, nl: NL): DramaQuizItem[] {
     answer: vocabSh.answer,
   };
 
-  // Choice 2: Short single-sentence dialogue meaning check (NEVER long 2-3 sentence paragraphs!)
-  const storyChunk = shortChunks.find((c) => c.ko.length >= 6 && c.ko.length <= 22) ?? shortChunks[0];
+  // Pick a unique short split sentence for Choice 2 (story-short)
+  const freshChunks = shuffle(shortChunks.filter((c) => c.ko.length >= 4 && c.ko.length <= 26));
+  const storyChunk =
+    freshChunks.find((c) => !usedTargets.has(norm(c.ko))) ??
+    shortChunks.find((c) => !usedTargets.has(norm(c.ko))) ??
+    (vocabList.find((v) => !usedTargets.has(norm(v.ko)))
+      ? { ko: vocabList.find((v) => !usedTargets.has(norm(v.ko)))!.ko, rom: vocabList.find((v) => !usedTargets.has(norm(v.ko)))!.rom, m: vocabList.find((v) => !usedTargets.has(norm(v.ko)))!.m, voice: voiceA }
+      : shortChunks[0]);
+  usedTargets.add(norm(storyChunk.ko));
   const storyChoices: string[] = [storyChunk.m[nl]];
-  for (const ch of shuffle(shortChunks.filter((c) => c.ko !== storyChunk.ko))) {
+  for (const ch of shuffle(shortChunks.filter((c) => norm(c.ko) !== norm(storyChunk.ko)))) {
     if (storyChoices.length >= 4) break;
     if (!storyChoices.includes(ch.m[nl])) storyChoices.push(ch.m[nl]);
   }
@@ -509,19 +550,24 @@ export function buildKDramaQuiz(sc: DramaScene, nl: NL): DramaQuizItem[] {
     answer: storySh.answer,
   };
 
-  // Choice 3: Short listening check (plays ONE short split sentence -> 4 crisp short meanings!)
+  // Pick a DIFFERENT unique short split sentence for Listening (Choice 3)
+  const listenFallbackVocab = vocabList.find((v) => !usedTargets.has(norm(v.ko)));
   const listenChunk =
-    shortChunks.find((c) => c.ko !== storyChunk.ko && c.ko.length >= 6 && c.ko.length <= 22) ??
-    shortChunks.find((c) => c.ko !== storyChunk.ko) ??
-    shortChunks[0];
+    freshChunks.find((c) => !usedTargets.has(norm(c.ko))) ??
+    shortChunks.find((c) => !usedTargets.has(norm(c.ko))) ??
+    (listenFallbackVocab
+      ? { ko: listenFallbackVocab.ko, rom: listenFallbackVocab.rom, m: listenFallbackVocab.m, voice: voiceB }
+      : shortChunks[0]);
+  usedTargets.add(norm(listenChunk.ko));
   const listenChoices: string[] = [listenChunk.m[nl]];
-  for (const ch of shuffle(shortChunks.filter((c) => c.ko !== listenChunk.ko))) {
+  for (const ch of shuffle(shortChunks.filter((c) => norm(c.ko) !== norm(listenChunk.ko)))) {
     if (listenChoices.length >= 4) break;
     if (!listenChoices.includes(ch.m[nl])) listenChoices.push(ch.m[nl]);
   }
-  for (const e of sc.expr) {
+  for (const v of vocabList) {
     if (listenChoices.length >= 4) break;
-    if (!listenChoices.includes(e.m[nl])) listenChoices.push(e.m[nl]);
+    const cm = conciseMeaning(v.m[nl]);
+    if (!listenChoices.includes(cm)) listenChoices.push(cm);
   }
   const listenSh = shuffleOptions(listenChoices.map((t) => ({ title: t })), 0);
   const listenQ: DramaQuizItem = {
@@ -534,29 +580,63 @@ export function buildKDramaQuiz(sc: DramaScene, nl: NL): DramaQuizItem[] {
     answer: listenSh.answer,
   };
 
-  // Choice 4: Concise natural reply (trimmed to core short cue & concise replies)
-  const partnerLine = sc.lines.find((l) => l.ko === sc.replyQ.partner);
-  const partnerVoice = partnerLine ? LOOK_VOICE[sc.cast[partnerLine.who].look] : voiceA;
-  const shortPartner = concisePartnerLine(sc.replyQ.partner);
-  const shortReplies = sc.replyQ.opts.map(conciseReplyChoice);
-  const rSh = shuffleOptions(shortReplies.map((t) => ({ title: t, sub: romanizeKorean(t) })), 0);
-  const replyQ: DramaQuizItem = {
-    kind: 'choice',
-    id: 'reply',
-    prompt: { id: 'Pilih balasan yang paling alami!', en: 'Pick the most natural reply!' },
-    ko: shortPartner,
-    rom: romanizeKorean(shortPartner),
-    audio: shortPartner,
-    voice: partnerVoice,
-    options: rSh.options,
-    answer: rSh.answer,
+  // Fun O/X True-False Speed Check on a fresh unused expression/chunk/vocab!
+  const oxVocab = vocabList.find((v) => !usedTargets.has(norm(v.ko)));
+  const oxCandidate =
+    freshChunks.find((c) => !usedTargets.has(norm(c.ko))) ??
+    sc.expr.map((e) => ({ ko: e.real, rom: e.rom, m: e.m, voice: voiceB })).find((c) => !usedTargets.has(norm(c.ko))) ??
+    (oxVocab ? { ko: oxVocab.ko, rom: oxVocab.rom, m: oxVocab.m, voice: voiceB } : { ko: sc.expr[0].real, rom: sc.expr[0].rom, m: sc.expr[0].m, voice: voiceB });
+  usedTargets.add(norm(oxCandidate.ko));
+  const wantTrue = Math.random() < 0.5;
+  const falseChunk =
+    shuffle(shortChunks.filter((c) => norm(c.ko) !== norm(oxCandidate.ko)))[0]?.m ??
+    sc.expr.find((e) => norm(e.real) !== norm(oxCandidate.ko))?.m ??
+    oxCandidate.m;
+  const oxQ: DramaQuizItem = {
+    kind: 'ox',
+    id: 'ox-speed',
+    ko: oxCandidate.ko,
+    rom: oxCandidate.rom,
+    audio: oxCandidate.ko,
+    voice: oxCandidate.voice,
+    shownMeaning: wantTrue ? oxCandidate.m : falseChunk,
+    realMeaning: oxCandidate.m,
+    isTrue: wantTrue,
   };
 
-  const b0 = sc.expr[0];
-  const b1 = sc.expr[1] ?? sc.expr[0];
+  // Two strictly distinct Block Builders (avoiding duplicates with each other and preferring fresh targets)
+  const exprShuffled = shuffle(sc.expr);
+  const b0 = exprShuffled.find((e) => !usedTargets.has(norm(e.real))) ?? exprShuffled[0];
+  usedTargets.add(norm(b0.real));
+  const altExpr =
+    exprShuffled.find((e) => norm(e.real) !== norm(b0.real) && !usedTargets.has(norm(e.real))) ??
+    exprShuffled.find((e) => norm(e.real) !== norm(b0.real));
+  const altChunk = shortChunks.find((c) => norm(c.ko) !== norm(b0.real) && !usedTargets.has(norm(c.ko)) && c.ko.split(/\s+/).length >= 2);
+  const b1 = altExpr ?? (altChunk ? { real: altChunk.ko, m: altChunk.m } : null);
   const build1 = makeBuild('build-1', b0.real, b0.m, voiceA);
-  const build2 = makeBuild('build-2', b1.real, b1.m, voiceB);
+  const build2 = b1 && norm(b1.real) !== norm(b0.real) ? makeBuild('build-2', b1.real, b1.m, voiceB) : null;
 
-  // 10 snappy, bite-sized steps: 4 Card Match boards + 2 Short Block Builders + 4 Short Choices!
-  return [match1, vocabChoiceQ, build1, match2, listenQ, match3, storyQ, build2, match4, replyQ];
+  // Randomized 10-step mix: 4 Card Match boards interleaved with 6 diverse strictly non-repeating challenges!
+  // Includes: vocab choice, short listening, short story meaning, O/X speed check, 1–2 short block builders, & natural reply!
+  const matches = shuffle([match1, match2, match3, match4]);
+  const activeCandidates: DramaQuizItem[] = [vocabChoiceQ, build1, listenQ, storyQ, oxQ, replyQ];
+  if (build2) {
+    // Rotate between 2 builds + 4 choices/OX, keeping all 6 active items strictly distinct
+    const swapped = shuffle([vocabChoiceQ, listenQ, storyQ, oxQ, replyQ]).slice(0, 4);
+    activeCandidates.length = 0;
+    activeCandidates.push(build1, build2, ...swapped);
+  }
+  const finalActives = shuffle(activeCandidates);
+  return [
+    matches[0],
+    finalActives[0],
+    finalActives[1],
+    matches[1],
+    finalActives[2],
+    matches[2],
+    finalActives[3],
+    finalActives[4],
+    matches[3],
+    finalActives[5],
+  ];
 }

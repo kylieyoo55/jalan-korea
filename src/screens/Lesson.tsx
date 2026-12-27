@@ -261,11 +261,32 @@ function buildFromDialogueLine(line: DialogueLine, ch: Chapter): BuildItem | nul
   };
 }
 
+function normKey(s: string): string {
+  return s.replace(/[.,?!~\s]+/g, '').trim();
+}
+
+function buildFromExample(w: Word, ch: Chapter): BuildItem | null {
+  if (!w.ex?.ko) return null;
+  const rawTokens = w.ex.ko.trim().split(/\s+/).filter(Boolean);
+  if (rawTokens.length < 2) return null;
+  let answer = rawTokens;
+  if (rawTokens.length > 6) {
+    const grouped: string[] = [];
+    for (let k = 0; k < rawTokens.length; k += 2) {
+      grouped.push(rawTokens[k + 1] ? `${rawTokens[k]} ${rawTokens[k + 1]}` : rawTokens[k]);
+    }
+    answer = grouped;
+  }
+  const inLine = new Set(answer);
+  const extras = shuffle(ch.words.map((x) => x.ko).filter((ko) => !inLine.has(ko) && !w.ex!.ko.includes(ko))).slice(0, 2);
+  return { prompt: w.ex.m, answer, extras, rom: w.ex.rom };
+}
+
 function buildStepItems(ch: Chapter, step: number): StepItem[] {
   const ws = ch.words;
-  const pickWord = (idx: number) => ws[idx % ws.length];
   const setA = ws.slice(0, Math.min(5, ws.length));
   const setB = ws.length > 5 ? ws.slice(5, 10) : ws.slice(0, Math.min(5, ws.length));
+  const fillFullNorm = normKey(ch.fill.sentence.replace('___', ch.fill.answer));
 
   const makeWordQ = (w: Word, kind: 'wordQ' | 'listenQ' | 'reverseQ'): StepItem => {
     const others = shuffle(ws.filter((x) => x.ko !== w.ko)).slice(0, 3);
@@ -273,8 +294,8 @@ function buildStepItems(ch: Chapter, step: number): StepItem[] {
     return { k: kind, w, opts: sh.options, ans: sh.answer };
   };
 
-  const makeListenMeaningQ = (w: Word): StepItem => {
-    const useEx = Boolean(w.ex?.ko);
+  const makeListenMeaningQ = (w: Word, preferSentence = true): StepItem => {
+    const useEx = preferSentence && Boolean(w.ex?.ko);
     const answerText = useEx ? w.ex!.m : w.m;
     const poolDistractors = shuffle(ws.filter((x) => x.ko !== w.ko))
       .slice(0, 3)
@@ -306,10 +327,13 @@ function buildStepItems(ch: Chapter, step: number): StepItem[] {
     };
   };
 
-  const makeContextFillQ = (candidates: Word[], fallbackWord: Word): StepItem => {
+  const makeContextFillQ = (candidates: Word[], usedNorms: Set<string>): StepItem | null => {
     for (const w of candidates) {
       const clean = w.ko.replace(/[?.!~]+$/g, '');
       if (w.ex?.ko && clean.length >= 1 && w.ex.ko.includes(clean)) {
+        const sNorm = normKey(w.ex.ko);
+        if (usedNorms.has(sNorm) || sNorm === fillFullNorm) continue;
+        usedNorms.add(sNorm);
         const blanked = w.ex.ko.replace(clean, '___');
         const dist = shuffle(ws.filter((x) => x.ko !== w.ko).map((x) => x.ko.replace(/[?.!~]+$/g, ''))).slice(0, 3);
         const sh = shuffleOptions([clean, ...dist], 0);
@@ -325,7 +349,7 @@ function buildStepItems(ch: Chapter, step: number): StepItem[] {
         };
       }
     }
-    return makeWordQ(fallbackWord, 'reverseQ');
+    return null;
   };
 
   const makeDialogueReplyQ = (): StepItem | null => {
@@ -359,107 +383,173 @@ function buildStepItems(ch: Chapter, step: number): StepItem[] {
     .filter((b): b is BuildItem => b !== null);
 
   switch (step) {
-    case 0: // Step 1: Word Pack 1 (Words 1–5) + Reverse Recall + Match
-      return [
-        { k: 'flash', w: pickWord(0), packLabel: 'PACK 1 · 1/5' },
-        { k: 'flash', w: pickWord(1), packLabel: 'PACK 1 · 2/5' },
-        { k: 'flash', w: pickWord(2), packLabel: 'PACK 1 · 3/5' },
-        makeWordQ(pickWord(0), 'wordQ'),
-        makeWordQ(pickWord(1), 'reverseQ'),
-        { k: 'flash', w: pickWord(3), packLabel: 'PACK 1 · 4/5' },
-        { k: 'flash', w: pickWord(4), packLabel: 'PACK 1 · 5/5' },
-        makeWordQ(pickWord(3), 'reverseQ'),
-        { k: 'match', words: shuffle(setA).slice(0, 4) },
+    case 0: { // Step 1: Word Pack 1 (Words 1–5) + Randomized, Strictly Non-Repeating Multi-Format Checks + Match
+      const qOrder = shuffle(setA);
+      const q1 = qOrder[0] ? makeWordQ(qOrder[0], 'wordQ') : null;
+      const q2 = qOrder[1] ? makeWordQ(qOrder[1], 'reverseQ') : null;
+      const q3 = qOrder[2] ? makeTrueFalseQ(qOrder[2], Math.random() < 0.5) : null;
+      const q4 = qOrder[3] ? makeWordQ(qOrder[3], 'listenQ') : null;
+      const out: StepItem[] = [
+        { k: 'flash', w: setA[0], packLabel: 'PACK 1 · 1/5' },
+        { k: 'flash', w: setA[1] ?? setA[0], packLabel: 'PACK 1 · 2/5' },
+        { k: 'flash', w: setA[2] ?? setA[0], packLabel: 'PACK 1 · 3/5' },
       ];
+      if (q1) out.push(q1);
+      if (q2) out.push(q2);
+      if (setA[3]) out.push({ k: 'flash', w: setA[3], packLabel: 'PACK 1 · 4/5' });
+      if (setA[4]) out.push({ k: 'flash', w: setA[4], packLabel: 'PACK 1 · 5/5' });
+      if (q3) out.push(q3);
+      if (q4) out.push(q4);
+      out.push({ k: 'match', words: shuffle(setA).slice(0, 4) });
+      return out;
+    }
 
-    case 1: // Step 2: Word Pack 2 (NEW Words 6–10) + Listening + O/X + Context Fill + Match
-      return [
-        { k: 'flash', w: pickWord(5), packLabel: 'PACK 2 · 1/5' },
-        { k: 'flash', w: pickWord(6), packLabel: 'PACK 2 · 2/5' },
-        { k: 'flash', w: pickWord(7), packLabel: 'PACK 2 · 3/5' },
-        makeWordQ(pickWord(5), 'listenQ'),
-        makeTrueFalseQ(pickWord(6), false),
-        { k: 'flash', w: pickWord(8), packLabel: 'PACK 2 · 4/5' },
-        { k: 'flash', w: pickWord(9), packLabel: 'PACK 2 · 5/5' },
-        makeContextFillQ([pickWord(7), pickWord(8), pickWord(9), ...ws], pickWord(8)),
-        { k: 'match', words: shuffle(setB).slice(0, 4) },
+    case 1: { // Step 2: Word Pack 2 (NEW Words 6–10) + Strictly Non-Repeating Listening / O-X / Context Fill / Match
+      const usedNorms = new Set<string>();
+      const qOrder = shuffle(setB);
+      const q1 = qOrder[0] ? makeWordQ(qOrder[0], 'listenQ') : null;
+      const q2 = qOrder[1] ? makeTrueFalseQ(qOrder[1], false) : null;
+      const q3 = makeContextFillQ(qOrder.slice(2), usedNorms) ?? (qOrder[2] ? makeWordQ(qOrder[2], 'reverseQ') : null);
+      const q4 = qOrder[3] ? makeListenMeaningQ(qOrder[3]) : null;
+      const out: StepItem[] = [
+        { k: 'flash', w: setB[0], packLabel: 'PACK 2 · 1/5' },
+        { k: 'flash', w: setB[1] ?? setB[0], packLabel: 'PACK 2 · 2/5' },
+        { k: 'flash', w: setB[2] ?? setB[0], packLabel: 'PACK 2 · 3/5' },
       ];
+      if (q1) out.push(q1);
+      if (q2) out.push(q2);
+      if (setB[3]) out.push({ k: 'flash', w: setB[3], packLabel: 'PACK 2 · 4/5' });
+      if (setB[4]) out.push({ k: 'flash', w: setB[4], packLabel: 'PACK 2 · 5/5' });
+      if (q3) out.push(q3);
+      if (q4) out.push(q4);
+      out.push({ k: 'match', words: shuffle(setB).slice(0, 4) });
+      return out;
+    }
 
-    case 2: // Step 3: Quiz Arcade (All 10 Words Combined + Grammar + Fun Mix!)
-      return [
-        { k: 'grammar' },
-        { k: 'fill' },
-        makeTrueFalseQ(pickWord(2), true),
-        makeListenMeaningQ(pickWord(7)),
-        makeContextFillQ([pickWord(9), pickWord(6), pickWord(4), ...ws], pickWord(4)),
-        makeWordQ(pickWord(8), 'reverseQ'),
-        { k: 'match', words: shuffle([pickWord(0), pickWord(4), pickWord(6), pickWord(9)]) },
-      ];
+    case 2: { // Step 3: Quiz Arcade (All 10 Words Combined — 100% Unique Randomized Mix!)
+      const usedNorms = new Set<string>([fillFullNorm]);
+      const pool = shuffle(ws.filter((w) => normKey(w.ko) !== normKey(ch.fill.answer)));
+      const arcade: StepItem[] = [{ k: 'fill' }];
+      if (pool[0]) arcade.push(makeTrueFalseQ(pool[0], true));
+      if (pool[1]) arcade.push(makeListenMeaningQ(pool[1]));
+      const ctx = makeContextFillQ(pool.slice(2), usedNorms);
+      if (ctx) arcade.push(ctx);
+      else if (pool[2]) arcade.push(makeWordQ(pool[2], 'wordQ'));
+      if (pool[3]) arcade.push(makeWordQ(pool[3], 'reverseQ'));
+      if (pool[4]) arcade.push(makeTrueFalseQ(pool[4], false));
+      const matchWords = shuffle(pool.slice(5, 9).length >= 4 ? pool.slice(5, 9) : ws).slice(0, 4);
+      return [{ k: 'grammar' }, ...shuffle(arcade), { k: 'match', words: matchWords }];
+    }
 
-    case 3: { // Step 4: Panda & Tiger Dialogue + Reply Quiz + Build THOSE Dialogue Sentences!
+    case 3: { // Step 4: Panda & Tiger Dialogue + Reply Quiz + Strictly Deduplicated Sentence Builders!
       const items: StepItem[] = [{ k: 'dialogue' }];
       const replyQ = makeDialogueReplyQ();
       if (replyQ) items.push(replyQ);
-      if (dlgBuilds[0]) {
-        items.push({
-          k: 'build',
-          item: dlgBuilds[0],
-          badge: { id: 'Susun kalimat dari dialog tadi!', en: 'Build the dialogue line you just heard!' },
-        });
+
+      const seenBuilds = new Set<string>();
+      const pushBuild = (b: BuildItem | null | undefined, badge?: G): boolean => {
+        if (!b) return false;
+        const key = normKey(b.answer.join(' '));
+        if (!key || seenBuilds.has(key)) return false;
+        seenBuilds.add(key);
+        items.push({ k: 'build', item: b, badge });
+        return true;
+      };
+
+      const buildCandidates: { b: BuildItem; badge?: G }[] = [];
+      if (dlgBuilds[0]) buildCandidates.push({ b: dlgBuilds[0], badge: { id: 'Susun kalimat dari dialog tadi!', en: 'Build the dialogue line you just heard!' } });
+      if (dlgBuilds[1]) buildCandidates.push({ b: dlgBuilds[1], badge: { id: 'Susun balasan dialog tadi!', en: 'Build the reply from the dialogue!' } });
+      for (const cb of ch.builds) buildCandidates.push({ b: cb });
+      for (const w of shuffle(ws)) {
+        const eb = buildFromExample(w, ch);
+        if (eb) buildCandidates.push({ b: eb, badge: { id: 'Susun kalimat contoh baru!', en: 'Build a new example sentence!' } });
       }
-      if (dlgBuilds[1]) {
-        items.push({
-          k: 'build',
-          item: dlgBuilds[1],
-          badge: { id: 'Susun balasan dialog tadi!', en: 'Build the reply from the dialogue!' },
-        });
+
+      let addedBuilds = 0;
+      for (const cand of buildCandidates) {
+        if (addedBuilds >= 3) break;
+        if (pushBuild(cand.b, cand.badge)) addedBuilds++;
       }
-      if (ch.builds[0]) items.push({ k: 'build', item: ch.builds[0] });
       return items;
     }
 
-    case 4: { // Step 5: Live Roleplay Speaking (Panda -> You as Tiger) + Listen-only Build + Shadowing
+    case 4: { // Step 5: Live Roleplay Speaking + Deduplicated Listen-Build + Unique Shadowing / Listening!
       const items: StepItem[] = [];
+      const usedSentences = new Set<string>();
+
       if (ch.dialogue.length >= 2) {
         items.push({ k: 'roleplay', partner: ch.dialogue[0], reply: ch.dialogue[1] });
+        usedSentences.add(normKey(ch.dialogue[0].ko));
+        usedSentences.add(normKey(ch.dialogue[1].ko));
       }
-      if (ch.builds[1]) {
+
+      // Pick a listen-only build that does NOT repeat any roleplay sentence
+      const buildCandidate =
+        ch.builds.find((b) => !usedSentences.has(normKey(b.answer.join(' ')))) ??
+        shuffle(ws).map((w) => buildFromExample(w, ch)).find((b): b is BuildItem => !!b && !usedSentences.has(normKey(b.answer.join(' ')))) ??
+        ch.builds[1] ??
+        ch.builds[0];
+      if (buildCandidate) {
+        usedSentences.add(normKey(buildCandidate.answer.join(' ')));
         items.push({
           k: 'build',
-          item: ch.builds[1],
+          item: buildCandidate,
           noRom: true,
           badge: { id: '🎧 Dengarkan lalu susun kalimat!', en: '🎧 Listen & build the sentence!' },
         });
       }
-      if (ch.dialogue.length >= 4) {
+
+      if (ch.dialogue.length >= 4 && !usedSentences.has(normKey(ch.dialogue[3].ko))) {
         items.push({ k: 'roleplay', partner: ch.dialogue[2], reply: ch.dialogue[3] });
-      } else if (ch.speaks[0]) {
-        items.push({ k: 'speak', idx: 0 });
+        usedSentences.add(normKey(ch.dialogue[2].ko));
+        usedSentences.add(normKey(ch.dialogue[3].ko));
       }
-      if (ch.speaks[1]) items.push({ k: 'speak', idx: 1 });
-      else if (ch.speaks[0]) items.push({ k: 'speak', idx: 0 });
+
+      // Add a shadowing prompt ONLY if it is distinct from already-practiced sentences; otherwise add a fun listening check
+      const freshSpeakIdx = ch.speaks.findIndex((sp) => !usedSentences.has(normKey(sp.ko)));
+      if (freshSpeakIdx >= 0) {
+        usedSentences.add(normKey(ch.speaks[freshSpeakIdx].ko));
+        items.push({ k: 'speak', idx: freshSpeakIdx });
+      } else {
+        const freshWord = shuffle(ws).find((w) => !usedSentences.has(normKey(w.ex?.ko ?? w.ko)));
+        if (freshWord) items.push(makeListenMeaningQ(freshWord));
+      }
+
       return items;
     }
 
-    default: { // Step 6: Chapter Boss Test ★ (10 distinct skills across ALL 10 words!)
-      const boss: StepItem[] = [
-        makeWordQ(pickWord(1), 'wordQ'),
-        makeWordQ(pickWord(6), 'reverseQ'),
-        makeWordQ(pickWord(2), 'listenQ'),
-        makeListenMeaningQ(pickWord(8)),
-        makeTrueFalseQ(pickWord(4), true),
-        makeTrueFalseQ(pickWord(9), false),
-        makeContextFillQ([pickWord(5), pickWord(7), pickWord(3), ...ws], pickWord(5)),
-        { k: 'fill' },
-      ];
+    default: { // Step 6: Chapter Boss Test ★ (10 Distinct Targets & Formats — Strictly Zero Duplicates!)
+      const usedNorms = new Set<string>([fillFullNorm]);
+      const bossPool = shuffle(ws.filter((w) => normKey(w.ko) !== normKey(ch.fill.answer)));
+      const boss: StepItem[] = [{ k: 'fill' }];
+
+      if (bossPool[0]) boss.push(makeWordQ(bossPool[0], 'wordQ'));
+      if (bossPool[1]) boss.push(makeWordQ(bossPool[1], 'reverseQ'));
+      if (bossPool[2]) boss.push(makeWordQ(bossPool[2], 'listenQ'));
+      if (bossPool[3]) boss.push(makeListenMeaningQ(bossPool[3]));
+      if (bossPool[4]) boss.push(makeTrueFalseQ(bossPool[4], true));
+      if (bossPool[5]) boss.push(makeTrueFalseQ(bossPool[5], false));
+
+      const ctx = makeContextFillQ(bossPool.slice(6), usedNorms);
+      if (ctx) boss.push(ctx);
+      else if (bossPool[6]) boss.push(makeWordQ(bossPool[6], 'reverseQ'));
+
       const replyQ = makeDialogueReplyQ();
       if (replyQ) boss.push(replyQ);
-      else boss.push(makeWordQ(pickWord(0), 'reverseQ'));
-      boss.push({
-        k: 'build',
-        item: dlgBuilds[0] ?? ch.builds[0],
-        badge: { id: 'Tantangan Akhir · Susun Kalimat!', en: 'Boss Challenge · Build the Sentence!' },
-      });
+      else if (bossPool[7]) boss.push(makeWordQ(bossPool[7], 'listenQ'));
+
+      const bossBuild =
+        dlgBuilds.find((b) => !usedNorms.has(normKey(b.answer.join(' ')))) ??
+        ch.builds.find((b) => !usedNorms.has(normKey(b.answer.join(' ')))) ??
+        ch.builds[0];
+      if (bossBuild) {
+        boss.push({
+          k: 'build',
+          item: bossBuild,
+          noRom: true,
+          badge: { id: 'Tantangan Akhir · Susun Kalimat!', en: 'Boss Challenge · Build the Sentence!' },
+        });
+      }
       return shuffle(boss);
     }
   }
@@ -475,13 +565,16 @@ export function LessonScreen({ track, chapter, step }: { track: Track; chapter: 
 
 /** Step-by-step Hangul player for Chapters 1 & 2 (ported from jalankorea-app: pure letters, syllables, <=3-char words, ZERO sentences!). */
 function HangulChapterPlayer({
-  track, chapter, step, items,
+  track, chapter, step, items: rawItems,
 }: {
   track: Track; chapter: number; step: number; items: HangulLessonItem[];
 }) {
   const { s, addXp, completeStep } = useStore();
   const nav = useNav();
   const nl = s.nl;
+  const isExam = step === 5;
+  // Randomize Step 6 Boss Test order fresh each run while keeping learning steps 1–5 in logical order
+  const items = useMemo(() => (isExam ? shuffle(rawItems) : rawItems), [isExam, rawItems]);
   const [i, setI] = useState(0);
   const [lives, setLives] = useState(5);
   const [correctCount, setCorrectCount] = useState(0);
@@ -490,7 +583,6 @@ function HangulChapterPlayer({
   const [picked, setPicked] = useState<number | null>(null);
 
   const cur = items[i];
-  const isExam = step === 5;
 
   useEffect(() => { preloadSfx(); }, []);
   useEffect(() => {

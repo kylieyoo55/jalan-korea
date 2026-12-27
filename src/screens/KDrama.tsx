@@ -716,6 +716,66 @@ function KDramaQuiz({ sc, onReview }: { sc: DramaScene; onReview: () => void }) 
             locked={Boolean(stepRes)}
             onSubmit={(isOk, correctText) => finishInteractive(isOk, correctText)}
           />
+        ) : q.kind === 'ox' ? (
+          <View style={{ flex: 1, justifyContent: 'center' }}>
+            <Card style={{ padding: 22, alignItems: 'center', marginBottom: 18 }}>
+              <View style={{ backgroundColor: '#FEF3C7', borderRadius: 10, paddingHorizontal: 10, paddingVertical: 4, marginBottom: 10 }}>
+                <Text style={{ fontSize: 11.5, fontWeight: '800', color: '#B45309' }}>
+                  {nl === 'id' ? '⚡ KUIS CEPAT BENAR / SALAH (O / X)' : '⚡ QUICK O / X CHECK'}
+                </Text>
+              </View>
+              <Text style={{ fontSize: 22, fontWeight: '800', color: C.text, textAlign: 'center' }}>{q.ko}</Text>
+              {q.rom ? <Text style={{ fontSize: 13, color: C.skyDark, marginTop: 3, textAlign: 'center' }}>{q.rom}</Text> : null}
+              {q.audio ? (
+                <View style={{ marginTop: 10 }}>
+                  <SpeakerBtn size={40} onPress={() => sayKorean(q.audio!, { voice: q.voice, zone: 'natural', rate: KDRAMA_SPEECH_RATE })} />
+                </View>
+              ) : null}
+              <View style={{ width: '100%', height: 1, backgroundColor: C.lineSoft, marginVertical: 14 }} />
+              <Text style={{ fontSize: 13, color: C.sub, fontWeight: '600' }}>
+                {nl === 'id' ? 'Apakah artinya ini?' : 'Does this mean:'}
+              </Text>
+              <Text style={{ fontSize: 18.5, fontWeight: '800', color: C.skyDark, marginTop: 6, textAlign: 'center' }}>
+                “{q.shownMeaning[nl]}”
+              </Text>
+            </Card>
+            <View style={{ flexDirection: 'row', gap: 12 }}>
+              {[
+                { val: true, idx: 0, icon: 'ellipse-outline' as const, label: nl === 'id' ? 'BENAR (O)' : 'TRUE (O)', accent: C.green },
+                { val: false, idx: 1, icon: 'close' as const, label: nl === 'id' ? 'SALAH (X)' : 'FALSE (X)', accent: C.heart },
+              ].map((btn) => {
+                const isAnswer = btn.val === q.isTrue;
+                const isPicked = picked === btn.idx;
+                const bg = !stepRes ? '#fff' : isAnswer ? C.greenBg : isPicked ? '#FFF1F2' : '#fff';
+                const border = !stepRes ? C.line : isAnswer ? C.green : isPicked ? C.heart : C.lineSoft;
+                return (
+                  <Pressable
+                    key={String(btn.val)}
+                    disabled={!!stepRes}
+                    onPress={() => {
+                      setPicked(btn.idx);
+                      finishInteractive(btn.val === q.isTrue, `${q.ko} = ${q.realMeaning[nl]}`);
+                    }}
+                    style={({ pressed }) => ({
+                      flex: 1,
+                      height: 86,
+                      borderRadius: 20,
+                      backgroundColor: bg,
+                      borderWidth: 2,
+                      borderColor: border,
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      opacity: stepRes && !isAnswer && !isPicked ? 0.45 : pressed ? 0.88 : 1,
+                      ...shadow,
+                    })}
+                  >
+                    <Ionicons name={btn.icon} size={30} color={btn.accent} />
+                    <Text style={{ fontSize: 14, fontWeight: '900', color: btn.accent, marginTop: 4 }}>{btn.label}</Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
         ) : (
           <>
             <Card style={{ padding: 22, marginBottom: 16, alignItems: 'center', justifyContent: 'center', minHeight: 165 }}>

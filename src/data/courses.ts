@@ -580,17 +580,22 @@ export function lookupWordById(wordId: string): Word | undefined {
 
 export type QuizQuestion = {
   id: string;
-  kind: 'meaning' | 'listen' | 'korean' | 'fill';
+  kind: 'meaning' | 'listen' | 'korean' | 'fill' | 'ox';
   prompt: G;
   ko?: string;
   rom?: string;
   audio?: string;
+  /** Shown on 'ox' speed check questions */
+  shownMeaning?: G;
   options: { title: string; sub?: string }[];
   answer: number;
   wordId?: string;
 };
 
-/** Builds questions for a 3-chapter Mini Test (20 Qs), Chapter 150 Final Exam (40 Qs), or Tryout Mock Test (20 Qs). */
+/**
+ * Builds strictly non-repeating, randomized assessment questions (3-Chapter Mini Test, Ch.150 Final Exam).
+ * Uses 5 varied formats (meaning, listen, korean, fill-in-the-blank, and O/X speed check) so NO target ever repeats!
+ */
 export function buildAssessmentQuestions(
   track: Track,
   fromCh: number,
@@ -601,27 +606,72 @@ export function buildAssessmentQuestions(
 ): QuizQuestion[] {
   const span = Math.max(1, toCh - fromCh + 1);
   const words: Word[] = [];
+  const chapters: Chapter[] = [];
   const sampleChapters = Math.min(span, 24);
   for (let i = 0; i < sampleChapters; i++) {
-    const chNum = fromCh + Math.floor(((i + seedOffset) % span));
-    words.push(...getChapter(track, chNum).words);
+    const chNum = fromCh + Math.floor((i + seedOffset) % span);
+    const ch = getChapter(track, chNum);
+    chapters.push(ch);
+    words.push(...ch.words);
   }
   const unique: Word[] = [];
   const seen = new Set<string>();
   for (const w of words) {
-    if (!seen.has(w.ko)) { seen.add(w.ko); unique.push(w); }
+    if (!seen.has(w.ko)) {
+      seen.add(w.ko);
+      unique.push(w);
+    }
   }
+
   const qs: QuizQuestion[] = [];
-  const pool = shuffle(unique);
-  for (let i = 0; i < count; i++) {
-    const target = pool[i % pool.length];
+  const usedSignatures = new Set<string>();
+  const usedPrompts = new Set<string>();
+  const usedWordKos = new Set<string>();
+
+  // 1. Add chapter fill-in-the-blank items first (up to ~20% of exam) for rich variety
+  const maxFills = Math.min(chapters.length, Math.max(2, Math.floor(count * 0.2)));
+  for (const ch of shuffle(chapters)) {
+    if (qs.length >= maxFills) break;
+    const sig = `fill:${ch.fill.sentence}`;
+    if (usedSignatures.has(sig)) continue;
+    usedSignatures.add(sig);
+    usedWordKos.add(ch.fill.answer);
+    const sh = shuffleOptions([ch.fill.answer, ...ch.fill.distractors].map((t) => ({ title: t })), 0);
+    qs.push({
+      id: `q-fill-${ch.num}`,
+      kind: 'fill',
+      prompt: ch.fill.m,
+      ko: ch.fill.sentence,
+      options: sh.options,
+      answer: sh.answer,
+    });
+  }
+
+  // 2. Fill remaining slots with strictly UNIQUE words across 4 distinct formats (meaning, listen, korean, O/X)
+  const pool = shuffle(unique.filter((w) => !usedWordKos.has(w.ko)));
+  const fallbackPool = shuffle(unique.filter((w) => usedWordKos.has(w.ko)));
+  const orderedWords = [...pool, ...fallbackPool];
+
+  const oxLabels = nl === 'id'
+    ? [{ title: '⭕ BENAR (O)' }, { title: '❌ SALAH (X)' }]
+    : [{ title: '⭕ TRUE (O)' }, { title: '❌ FALSE (X)' }];
+
+  for (let i = 0; i < orderedWords.length && qs.length < count; i++) {
+    const target = orderedWords[i];
     const distractors = shuffle(unique.filter((w) => w.ko !== target.ko)).slice(0, 3);
-    const mod = i % 3;
-    if (mod === 0) {
-      const opts = [target, ...distractors].map((w) => ({ title: w.m[nl] }));
-      const sh = shuffleOptions(opts, 0);
+    if (distractors.length < 3) continue;
+
+    // Pick a format not yet used for this target
+    const formats: ('meaning' | 'listen' | 'korean' | 'ox')[] = ['meaning', 'listen', 'korean', 'ox'];
+    const kind = formats[i % formats.length];
+    const sig = `${kind}:${target.ko}`;
+    if (usedSignatures.has(sig)) continue;
+    usedSignatures.add(sig);
+
+    if (kind === 'meaning') {
+      const sh = shuffleOptions([target, ...distractors].map((w) => ({ title: w.m[nl] })), 0);
       qs.push({
-        id: `q-${i}-m`,
+        id: `q-${qs.length}-m`,
         kind: 'meaning',
         prompt: { id: 'Pilih arti yang tepat', en: 'Choose the right meaning' },
         ko: target.ko,
@@ -631,12 +681,10 @@ export function buildAssessmentQuestions(
         answer: sh.answer,
         wordId: target.id,
       });
-    } else if (mod === 1) {
-      // Do not leak romanization under Hangul options during listening recognition!
-      const opts = [target, ...distractors].map((w) => ({ title: w.ko }));
-      const sh = shuffleOptions(opts, 0);
+    } else if (kind === 'listen') {
+      const sh = shuffleOptions([target, ...distractors].map((w) => ({ title: w.ko })), 0);
       qs.push({
-        id: `q-${i}-l`,
+        id: `q-${qs.length}-l`,
         kind: 'listen',
         prompt: { id: 'Dengarkan lalu pilih kata Korea yang tepat', en: 'Listen and pick the Korean word' },
         audio: target.ko,
@@ -644,19 +692,109 @@ export function buildAssessmentQuestions(
         answer: sh.answer,
         wordId: target.id,
       });
-    } else {
-      // Do not leak romanization under Hangul options when picking the Korean word for a meaning
-      const opts = [target, ...distractors].map((w) => ({ title: w.ko }));
-      const sh = shuffleOptions(opts, 0);
+    } else if (kind === 'korean') {
+      const pKey = `korean:${target.m[nl].toLowerCase()}`;
+      if (usedPrompts.has(pKey)) continue;
+      usedPrompts.add(pKey);
+      const sh = shuffleOptions([target, ...distractors].map((w) => ({ title: w.ko })), 0);
       qs.push({
-        id: `q-${i}-k`,
+        id: `q-${qs.length}-k`,
         kind: 'korean',
         prompt: { id: `Mana bahasa Korea untuk "${target.m.id}"?`, en: `Which Korean word means "${target.m.en}"?` },
         options: sh.options,
         answer: sh.answer,
         wordId: target.id,
       });
+    } else {
+      const wantTrue = i % 2 === 0;
+      const shown = wantTrue ? target.m : distractors[0].m;
+      qs.push({
+        id: `q-${qs.length}-ox`,
+        kind: 'ox',
+        prompt: {
+          id: `Benar atau Salah? Apakah "${target.ko}" berarti "${shown.id}"?`,
+          en: `True or False? Does "${target.ko}" mean "${shown.en}"?`,
+        },
+        ko: target.ko,
+        audio: target.ko,
+        shownMeaning: shown,
+        options: oxLabels,
+        answer: wantTrue ? 0 : 1,
+        wordId: target.id,
+      });
     }
   }
-  return qs;
+
+  // 3. If a tiny span (e.g. Ch.1–3) still needs 1–2 extra items, add unique O/X or context-fill items using DIFFERENT formats than already used
+  if (qs.length < count) {
+    for (const target of shuffle(unique)) {
+      if (qs.length >= count) break;
+      const distractors = shuffle(unique.filter((w) => w.ko !== target.ko)).slice(0, 3);
+      if (distractors.length < 3) continue;
+      for (const altKind of ['ox', 'listen', 'korean', 'meaning'] as const) {
+        if (qs.length >= count) break;
+        const sig = `${altKind}:${target.ko}`;
+        if (usedSignatures.has(sig)) continue;
+        usedSignatures.add(sig);
+        if (altKind === 'ox') {
+          const wantTrue = qs.length % 2 === 0;
+          const shown = wantTrue ? target.m : distractors[0].m;
+          qs.push({
+            id: `q-${qs.length}-ox2`,
+            kind: 'ox',
+            prompt: {
+              id: `Benar atau Salah? Apakah "${target.ko}" berarti "${shown.id}"?`,
+              en: `True or False? Does "${target.ko}" mean "${shown.en}"?`,
+            },
+            ko: target.ko,
+            audio: target.ko,
+            shownMeaning: shown,
+            options: oxLabels,
+            answer: wantTrue ? 0 : 1,
+            wordId: target.id,
+          });
+        } else if (altKind === 'listen') {
+          const sh = shuffleOptions([target, ...distractors].map((w) => ({ title: w.ko })), 0);
+          qs.push({
+            id: `q-${qs.length}-l2`,
+            kind: 'listen',
+            prompt: { id: 'Dengarkan lalu pilih kata Korea yang tepat', en: 'Listen and pick the Korean word' },
+            audio: target.ko,
+            options: sh.options,
+            answer: sh.answer,
+            wordId: target.id,
+          });
+        } else if (altKind === 'korean') {
+          const pKey = `korean:${target.m[nl].toLowerCase()}`;
+          if (usedPrompts.has(pKey)) continue;
+          usedPrompts.add(pKey);
+          const sh = shuffleOptions([target, ...distractors].map((w) => ({ title: w.ko })), 0);
+          qs.push({
+            id: `q-${qs.length}-k2`,
+            kind: 'korean',
+            prompt: { id: `Mana bahasa Korea untuk "${target.m.id}"?`, en: `Which Korean word means "${target.m.en}"?` },
+            options: sh.options,
+            answer: sh.answer,
+            wordId: target.id,
+          });
+        } else {
+          const sh = shuffleOptions([target, ...distractors].map((w) => ({ title: w.m[nl] })), 0);
+          qs.push({
+            id: `q-${qs.length}-m2`,
+            kind: 'meaning',
+            prompt: { id: 'Pilih arti yang tepat', en: 'Choose the right meaning' },
+            ko: target.ko,
+            rom: target.rom,
+            audio: target.ko,
+            options: sh.options,
+            answer: sh.answer,
+            wordId: target.id,
+          });
+        }
+        break;
+      }
+    }
+  }
+
+  return shuffle(qs);
 }

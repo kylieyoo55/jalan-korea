@@ -202,8 +202,8 @@ export const HANGUL_CH1_STEPS: HangulLessonItem[][] = [
     hear('우유', ['우유', '오이', '아이', '여우'], 0, true),
     hear('커피', ['커피', '기차', '포도', '모자'], 0, true),
     hear('바다', ['바다', '나무', '고기', '버스'], 0, true),
-    build('kopi', 'coffee', ['ㅋ', 'ㅓ', 'ㅍ', 'ㅣ'], ['ㅋ', 'ㅓ', 'ㅍ', 'ㅣ'], '커피', 'keo-pi'),
-    match([['아이', 'a-i', 'anak', 'child'], ['고기', 'go-gi', 'daging', 'meat'], ['모자', 'mo-ja', 'topi', 'hat'], ['포도', 'po-do', 'anggur', 'grapes']]),
+    build('topi', 'hat', ['ㅁ', 'ㅗ', 'ㅈ', 'ㅏ'], ['ㅁ', 'ㅗ', 'ㅈ', 'ㅏ'], '모자', 'mo-ja'),
+    match([['아이', 'a-i', 'anak', 'child'], ['고기', 'go-gi', 'daging', 'meat'], ['기차', 'gi-cha', 'kereta api', 'train'], ['포도', 'po-do', 'anggur', 'grapes']]),
   ],
 ];
 
@@ -319,7 +319,7 @@ export const HANGUL_CH2_STEPS: HangulLessonItem[][] = [
     hear('사과', ['사과', '회사', '의사', '과자'], 0, true),
     hear('공장', ['공장', '사람', '가방', '화장실'], 0, true),
     hear('출구', ['출구', '입구', '금연', '위험'], 0, true),
-    build('apel', 'apple', ['ㅅ', 'ㅏ', 'ㄱ', 'ㅘ'], ['ㅅ', 'ㅏ', 'ㄱ', 'ㅘ'], '사과', 'sa-gwa'),
+    build('kelinci', 'rabbit', ['ㅌ', 'ㅗ', 'ㄲ', 'ㅣ'], ['ㅌ', 'ㅗ', 'ㄲ', 'ㅣ'], '토끼', 'to-kki'),
     match([['밥', 'bap', 'nasi', 'rice'], ['물', 'mul', 'air', 'water'], ['화장실', 'hwa-jang-sil', 'toilet', 'restroom'], ['비상구', 'bi-sang-gu', 'pintu darurat', 'emergency exit']]),
   ],
 ];
