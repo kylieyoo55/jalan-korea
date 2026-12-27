@@ -62,7 +62,7 @@ function FeedbackBar({ ok, answer, nl, onNext }: { ok: boolean; answer?: string;
 }
 
 /* ---------- Match Pairs Exercise (Step 2) ---------- */
-function MatchPairs({ words, nl, onComplete }: { words: Word[]; nl: 'id' | 'en'; onComplete: (ok: boolean) => void }) {
+function MatchPairs({ words, nl, onComplete, hideRom = false }: { words: Word[]; nl: 'id' | 'en'; onComplete: (ok: boolean) => void; hideRom?: boolean }) {
   const { s } = useStore();
   const { height } = useScreenSize();
   const pairs = useMemo(() => words.slice(0, 4), [words]);
@@ -134,9 +134,11 @@ function MatchPairs({ words, nl, onComplete }: { words: Word[]; nl: 'id' | 'en';
                 <Text numberOfLines={2} adjustsFontSizeToFit style={{ textAlign: 'center', fontSize: 19, fontWeight: '800', color: C.text }}>
                   {wRight.ko}
                 </Text>
-                <Text numberOfLines={1} style={{ textAlign: 'center', fontSize: 12, color: C.skyDark, marginTop: 3 }}>
-                  {wRight.rom}
-                </Text>
+                {!hideRom && wRight.rom ? (
+                  <Text numberOfLines={1} style={{ textAlign: 'center', fontSize: 12, color: C.skyDark, marginTop: 3 }}>
+                    {wRight.rom}
+                  </Text>
+                ) : null}
               </Pressable>
             </View>
           );
@@ -156,6 +158,8 @@ function SentenceBuilder({
   const tokens = useMemo(() => shuffle([...answer, ...extras]), [answer, extras]);
   const [chosen, setChosen] = useState<number[]>([]);
   const fullAudio = audio ?? answer.join(' ');
+  // Never leak Hangul characters in the romanization hint line before the learner answers
+  const safeRom = !noRom && rom && !/[가-힣ㄱ-ㅎㅏ-ㅣ]/.test(rom) ? rom : '';
 
   useEffect(() => {
     if (fullAudio) sayKorean(fullAudio, { zone });
@@ -168,7 +172,7 @@ function SentenceBuilder({
       </Text>
       <Card style={{ padding: 18, marginBottom: 16, alignItems: 'center' }}>
         <Text style={{ fontSize: 18, fontWeight: '700', color: C.text, textAlign: 'center' }}>{prompt}</Text>
-        {!noRom && rom ? <Text style={{ fontSize: 12.5, color: C.skyDark, marginTop: 4, textAlign: 'center' }}>{rom}</Text> : null}
+        {safeRom ? <Text style={{ fontSize: 12.5, color: C.skyDark, marginTop: 4, textAlign: 'center' }}>{safeRom}</Text> : null}
         {fullAudio ? (
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 12 }}>
             <SpeakerBtn size={42} onPress={() => sayKorean(fullAudio, { zone })} />
@@ -643,7 +647,7 @@ function HangulChapterPlayer({
             prompt={`${nl === 'id' ? 'Susun huruf untuk:' : 'Combine letters for:'} ${cur.meaning[nl]}`}
             answer={cur.answer}
             extras={cur.pieces.filter((p) => !cur.answer.includes(p))}
-            rom={`${cur.result} (${cur.rom})`}
+            rom={cur.rom}
             audio={cur.result}
             zone="precise"
             nl={nl}
@@ -657,6 +661,7 @@ function HangulChapterPlayer({
           <MatchPairs
             words={cur.pairs.map((p, idx) => ({ id: `hm-${i}-${idx}`, ko: p.ko, rom: p.rom, m: p.m, pos: { id: 'huruf', en: 'letter' } }))}
             nl={nl}
+            hideRom
             onComplete={(ok) => grade(ok, '')}
           />
         )}
@@ -1116,7 +1121,7 @@ function StandardLessonScreen({ track, chapter, step }: { track: Track; chapter:
                 key={o.id}
                 n={idx + 1}
                 title={o.ko}
-                sub={res ? `${o.rom} · ${o.m[nl]}` : o.rom}
+                sub={res ? `${o.rom} · ${o.m[nl]}` : undefined}
                 onPress={res ? undefined : () => { setPicked(idx); grade(idx === cur.ans, `${cur.w.ko} (${cur.w.m[nl]})`, cur.w.id); }}
                 state={!res ? 'idle' : idx === cur.ans ? 'correct' : idx === picked ? 'wrong' : 'dim'}
               />
@@ -1370,7 +1375,7 @@ function StandardLessonScreen({ track, chapter, step }: { track: Track; chapter:
             answer={cur.item.answer}
             extras={cur.item.extras}
             rom={cur.item.rom}
-            noRom={cur.noRom}
+            noRom={cur.noRom ?? true}
             badge={cur.badge?.[nl]}
             nl={nl}
             locked={!!res}

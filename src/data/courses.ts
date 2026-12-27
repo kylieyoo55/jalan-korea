@@ -632,7 +632,8 @@ export function buildAssessmentQuestions(
         wordId: target.id,
       });
     } else if (mod === 1) {
-      const opts = [target, ...distractors].map((w) => ({ title: w.ko, sub: w.rom }));
+      // Do not leak romanization under Hangul options during listening recognition!
+      const opts = [target, ...distractors].map((w) => ({ title: w.ko }));
       const sh = shuffleOptions(opts, 0);
       qs.push({
         id: `q-${i}-l`,
@@ -644,7 +645,8 @@ export function buildAssessmentQuestions(
         wordId: target.id,
       });
     } else {
-      const opts = [target, ...distractors].map((w) => ({ title: w.ko, sub: w.rom }));
+      // Do not leak romanization under Hangul options when picking the Korean word for a meaning
+      const opts = [target, ...distractors].map((w) => ({ title: w.ko }));
       const sh = shuffleOptions(opts, 0);
       qs.push({
         id: `q-${i}-k`,
