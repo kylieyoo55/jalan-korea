@@ -1,14 +1,17 @@
-// Hybrid Dual Google Cloud Text-to-Speech router for Jalan Korea v2.0.
-// - Zone A (Ultra-accurate pronunciation): Hangul vowels/consonants (자음·모음) & short words <= 3 Korean characters
-//   -> Uses Google Cloud TTS WaveNet / Standard (`ko-KR-Wavenet-A`, fallback `ko-KR-Standard-A`) at clear syllable pace.
-// - Zone B (Natural conversational speech): Dialogues, K-Drama lines, and sentences >= 4 characters
-//   -> Uses Google Cloud TTS Chirp3-HD (`ko-KR-Chirp3-HD-*`) with distinct female & male character voices.
+// Hybrid Dual Google Cloud Text-to-Speech client routed securely through Vercel `/api/tts` Edge-cached proxy.
+// - ZERO Google API keys in client web or mobile APK bundles!
+// - Zone A ('precise'): Hangul jamo & <=3-char words -> ko-KR-Standard-A / Wavenet-A
+// - Zone B ('natural'): Dialogues, K-Drama, CBT Listening -> ko-KR-Chirp3-HD multi-speaker voices
+// - Multi-layer cache: In-memory Blob URLs -> Browser CacheStorage / Expo FileSystem cache -> Vercel Edge CDN.
 import { File, Paths } from 'expo-file-system';
 import { Platform } from 'react-native';
 import { playUri } from './lib/audioPlayer';
 
-const KEY = process.env.EXPO_PUBLIC_GOOGLE_TTS_API_KEY;
-export const googleTtsOn = Boolean(KEY);
+const PROD_ORIGIN = (process.env.EXPO_PUBLIC_APP_URL ?? 'https://jalan-korea.vercel.app').replace(/\/$/, '');
+const TTS_ENDPOINT = Platform.OS === 'web' ? '/api/tts' : `${PROD_ORIGIN}/api/tts`;
+
+/** Always enabled via the secure `/api/tts` serverless proxy (falls back gracefully to device TTS if offline). */
+export const googleTtsOn = true;
 
 /** Named character voices: 4 women (f1-f4) and 3 men (m1-m3). */
 export type Voice = 'f1' | 'f2' | 'f3' | 'f4' | 'm1' | 'm2' | 'm3';
@@ -16,43 +19,23 @@ export type Voice = 'f1' | 'f2' | 'f3' | 'f4' | 'm1' | 'm2' | 'm3';
 /** Explicit speech engine mode override; 'auto' applies the Hybrid Dual Korean Audio routing rule. */
 export type AudioZone = 'auto' | 'precise' | 'natural';
 
-const CHIRP3_VOICES: Record<Voice, string> = {
-  f1: 'ko-KR-Chirp3-HD-Aoede',
-  f2: 'ko-KR-Chirp3-HD-Despina',
-  f3: 'ko-KR-Chirp3-HD-Achernar',
-  f4: 'ko-KR-Chirp3-HD-Callirrhoe',
-  m1: 'ko-KR-Chirp3-HD-Achird',
-  m2: 'ko-KR-Chirp3-HD-Algenib',
-  m3: 'ko-KR-Chirp3-HD-Charon',
-};
-
-const PRECISE_VOICES: Record<'female' | 'male', string[]> = {
-  female: ['ko-KR-Standard-A', 'ko-KR-Wavenet-A'],
-  male: ['ko-KR-Standard-C', 'ko-KR-Wavenet-C'],
-};
-
 /** Strips punctuation & spaces to count core Hangul/letter length for Hybrid Audio routing. */
 const coreText = (text: string) => text.replace(/[\s.,?!~…"'()\-–—:;/·\[\]{}]/g, '');
 
 /**
  * Strict 2-Zone Korean Audio Router:
- * - Zone A ('precise'): Standalone Hangul jamo (ㄱ-ㅎ, ㅏ-ㅣ) OR any 1~3 character word (e.g. 아, 오이, 자두, 원숭이, 복숭아).
- *   ALWAYS routed to accurate standard/WaveNet/device TTS (never AI conversational models that distort short syllables).
+ * - Zone A ('precise'): Standalone Hangul jamo (ㄱ-ㅎ, ㅏ-ㅣ) OR any 1~3 character word.
  * - Zone B ('natural'): 4+ character words, phrases, and full sentences / K-Drama dialogues.
- *   Routed to natural human Korean speech (Chirp3-HD / studio voice).
  */
 export function resolveAudioZone(text: string, hint: AudioZone = 'auto'): 'precise' | 'natural' {
   if (hint === 'precise') return 'precise';
   const trimmed = text.trim();
-  // Pure Hangul jamo (ㄱ-ㅎ, ㅏ-ㅣ) ALWAYS uses precise pronunciation
   if (/^[\u3131-\u3163\u1100-\u11FF\s,·/]+$/.test(trimmed)) return 'precise';
   const len = [...coreText(trimmed)].length;
-  // 1~3 Korean characters ALWAYS use precise clear audio (even if caller passed hint='natural')
   if (len <= 3) return 'precise';
   return 'natural';
 }
 
-/** Converts bare Hangul jamo into speakable syllable cues so Google TTS articulates consonants & vowels cleanly. */
 const JAMO_SPEECH: Record<string, string> = {
   ㄱ: '기역', ㄴ: '니은', ㄷ: '디귿', ㄹ: '리을', ㅁ: '미음', ㅂ: '비읍', ㅅ: '시옷',
   ㅇ: '이응', ㅈ: '지읒', ㅊ: '치읓', ㅋ: '키읔', ㅌ: '티읕', ㅍ: '피읖', ㅎ: '히읗',
@@ -65,26 +48,20 @@ export function normalizeKoreanSpeech(text: string): string {
   const t = text.trim();
   if (t.length === 1 && JAMO_SPEECH[t]) return JAMO_SPEECH[t];
   return t
-    // Replace any standalone bare Hangul jamo (e.g. ㅏ, ㅓ, ㅗ, ㅜ, ㄱ) with its exact Korean spoken syllable
     .replace(/[\u3131-\u3163]/g, (ch) => JAMO_SPEECH[ch] ?? ch)
-    // Remove expressive wave/tilde symbols (e.g. "또 와~" -> "또 와") so TTS never says "물결표"
     .replace(/[~～]+/g, '')
-    // Turn ellipses into a soft pause instead of reading "말줄임표"
     .replace(/…+|\.{2,}/g, ', ')
-    // Strip standalone Korean chat laughter/crying jamo (ㅎㅎ, ㅋㅋ, ㅠㅠ, ㅜㅜ)
     .replace(/(^|\s)[ㅋㅎㅠㅜ]{2,}(?=\s|[.,?!]|$)/g, ' ')
-    // Strip emojis & decorative symbols / arrows / stars / quotation marks
     .replace(/\p{Extended_Pictographic}/gu, '')
     .replace(/[·•→←↔★☆♥♡♪♫※—–|/"'“”‘’()\[\]{}]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
 }
 
-const cache = new Map<string, Promise<string>>();
+const memCache = new Map<string, Promise<string>>();
 let seq = 0;
 export const cancelGoogleTts = () => { seq++; };
 
-const bytes = (b64: string) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
 const hash = (s: string) => {
   let h = 5381;
   for (let i = 0; i < s.length; i++) h = ((h * 33) ^ s.charCodeAt(i)) >>> 0;
@@ -96,60 +73,91 @@ function calibrateRate(zone: 'precise' | 'natural', rate: number): { ttsRate: nu
     const ttsRate = rate <= 0.65 ? 0.68 : Math.max(0.72, Math.min(0.9, rate));
     return { ttsRate, playRate: 1 };
   }
-  // Chirp3-HD natural conversational pacing (respects slower rates such as K-Drama 0.85)
   const ttsRate = rate <= 0.65 ? 0.75 : Math.max(0.78, Math.min(1.02, +rate.toFixed(2)));
   const playRate = rate <= 0.65 ? 0.9 : 1;
   return { ttsRate, playRate };
 }
 
-async function synthesize(text: string, voiceName: string, ttsRate: number): Promise<string> {
-  const res = await fetch(`https://texttospeech.googleapis.com/v1/text:synthesize?key=${KEY}`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      input: { text },
-      voice: { languageCode: 'ko-KR', name: voiceName },
-      audioConfig: { audioEncoding: 'MP3', speakingRate: ttsRate },
-    }),
-  });
-  if (!res.ok) throw new Error(`Google TTS ${res.status} (${voiceName})`);
-  const { audioContent } = (await res.json()) as { audioContent: string };
-  const data = bytes(audioContent);
-  if (Platform.OS === 'web') return URL.createObjectURL(new Blob([data], { type: 'audio/mpeg' }));
-  const file = new File(Paths.cache, `jk-tts-${hash(`${voiceName}|${ttsRate}|${text}`)}.mp3`);
-  if (!file.exists) {
-    file.create();
-    await file.write(data);
+function buildProxyUrl(speakText: string, zone: 'precise' | 'natural', ttsRate: number, voice: Voice): string {
+  const qs = `t=${encodeURIComponent(speakText)}&z=${zone}&v=${voice}&r=${ttsRate}`;
+  return `${TTS_ENDPOINT}?${qs}`;
+}
+
+const WEB_CACHE_NAME = 'jk-tts-mp3-v1';
+
+async function fetchProxyAudio(text: string, zone: 'precise' | 'natural', ttsRate: number, voice: Voice): Promise<string> {
+  const speakText = normalizeKoreanSpeech(text);
+  if (!speakText) throw new Error('Empty speech text');
+  const url = buildProxyUrl(speakText, zone, ttsRate, voice);
+
+  if (Platform.OS === 'web') {
+    // Layer 2: Persistent Browser CacheStorage (survives page reloads with 0 network cost)
+    const cacheStorage = typeof window !== 'undefined' && 'caches' in window ? window.caches : null;
+    if (cacheStorage) {
+      try {
+        const c = await cacheStorage.open(WEB_CACHE_NAME);
+        const hit = await c.match(url);
+        if (hit && hit.ok) {
+          const blob = await hit.blob();
+          return URL.createObjectURL(blob);
+        }
+        const res = await fetch(url);
+        if (!res.ok) throw new Error(`TTS proxy ${res.status}`);
+        c.put(url, res.clone()).catch(() => {});
+        const blob = await res.blob();
+        return URL.createObjectURL(blob);
+      } catch {
+        // Fallback to direct fetch if CacheStorage is unavailable (e.g. private browsing)
+      }
+    }
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`TTS proxy ${res.status}`);
+    const blob = await res.blob();
+    return URL.createObjectURL(blob);
   }
+
+  // Native Android / iOS: Persistent local Expo cache MP3 file
+  const file = new File(Paths.cache, `jk-tts-${hash(`${zone}|${voice}|${ttsRate}|${speakText}`)}.mp3`);
+  if (file.exists) return file.uri;
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`TTS proxy ${res.status}`);
+  const buf = new Uint8Array(await res.arrayBuffer());
+  file.create();
+  await file.write(buf);
   return file.uri;
 }
 
-const NEURAL2_FALLBACK: Record<'female' | 'male', string> = {
-  female: 'ko-KR-Neural2-A',
-  male: 'ko-KR-Neural2-C',
-};
-
-async function fetchHybridAudio(text: string, zone: 'precise' | 'natural', ttsRate: number, voice?: Voice): Promise<string> {
-  const speakText = normalizeKoreanSpeech(text);
-  const isMale = voice === 'm1' || voice === 'm2' || voice === 'm3';
-  const gender = isMale ? 'male' : 'female';
-  const candidates =
-    zone === 'precise'
-      ? PRECISE_VOICES[gender]
-      : [CHIRP3_VOICES[voice ?? 'f1'], NEURAL2_FALLBACK[gender], PRECISE_VOICES[gender][0]];
-
-  let lastErr: unknown;
-  for (const name of candidates) {
-    try {
-      return await synthesize(speakText, name, ttsRate);
-    } catch (e) {
-      lastErr = e;
-    }
+function getOrFetchAudio(text: string, zone: 'precise' | 'natural', ttsRate: number, voice: Voice): Promise<string> {
+  const k = `${zone}|${ttsRate}|${voice}|${text}`;
+  let p = memCache.get(k);
+  if (!p) {
+    p = fetchProxyAudio(text, zone, ttsRate, voice);
+    memCache.set(k, p);
+    p.catch(() => memCache.delete(k));
   }
-  throw lastErr ?? new Error('Google TTS unavailable');
+  return p;
 }
 
-/** Speaks Korean text using Hybrid Dual Routing (Zone A: WaveNet/Standard for Hangul & <=3 chars; Zone B: Chirp3-HD for natural sentences & dialogues). */
+/**
+ * Silent sliding-window prefetcher (N+1 / N+2) for CBT Listening, K-Drama dialogues, and Chapter dialogues.
+ * Populates memory + CacheStorage / FileSystem cache in the background without playing audio.
+ */
+export function prefetchKoreanAudio(
+  text: string,
+  opts?: { rate?: number; voice?: Voice; zone?: AudioZone },
+): void {
+  if (!text || !text.trim()) return;
+  const zone = resolveAudioZone(text, opts?.zone ?? 'auto');
+  const rate = opts?.rate ?? (zone === 'precise' ? 0.82 : 0.92);
+  const { ttsRate } = calibrateRate(zone, rate);
+  const voice: Voice = opts?.voice ?? 'f1';
+  void getOrFetchAudio(text, zone, ttsRate, voice).catch(() => {});
+}
+
+/**
+ * Speaks Korean via the Edge-cached `/api/tts` proxy.
+ * Fires `onStart()` ONLY once the MP3 is loaded and playback actually begins (protects CBT 2/2 count on network errors).
+ */
 export function speakGoogleKorean(
   text: string,
   rate: number,
@@ -157,19 +165,21 @@ export function speakGoogleKorean(
   voice?: Voice,
   onDone?: () => void,
   zoneHint: AudioZone = 'auto',
+  onStart?: () => void,
 ) {
   const mine = ++seq;
   const zone = resolveAudioZone(text, zoneHint);
   const { ttsRate, playRate } = calibrateRate(zone, rate);
-  const k = `${zone}|${ttsRate}|${voice ?? 'f1'}|${text}`;
-  let p = cache.get(k);
-  if (!p) {
-    p = fetchHybridAudio(text, zone, ttsRate, voice);
-    cache.set(k, p);
-    p.catch(() => cache.delete(k));
-  }
+  const p = getOrFetchAudio(text, zone, ttsRate, voice ?? 'f1');
+
   p.then((uri) => {
-    if (mine === seq && !playUri(uri, () => { if (mine === seq) onDone?.(); }, playRate)) onFail();
+    if (mine !== seq) return;
+    const started = playUri(uri, () => { if (mine === seq) onDone?.(); }, playRate);
+    if (!started) {
+      onFail();
+      return;
+    }
+    onStart?.();
   }).catch(() => {
     if (mine === seq) onFail();
   });

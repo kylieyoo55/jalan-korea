@@ -59,6 +59,14 @@ export function playUri(uri: string, onDone?: () => void, playbackRate = 1): boo
       p = createAudioPlayer({ uri });
       players.set(uri, p);
     }
+    if (onDone) {
+      const sub = p.addListener('playbackStatusUpdate', (status) => {
+        if (status.didJustFinish) {
+          try { sub.remove(); } catch { /* ignore */ }
+          onDone();
+        }
+      });
+    }
     p.seekTo(0).catch(() => {});
     try { p.setPlaybackRate(playbackRate); } catch { /* ignore */ }
     p.play();

@@ -16,6 +16,7 @@ import {
   lookupWordById,
 } from '../data/courses';
 import { getHangulStepItems, type HangulLessonItem } from '../data/hangulCurriculum';
+import { prefetchKoreanAudio } from '../googleTts';
 import { tr } from '../i18n';
 import { shuffle, shuffleOptions } from '../lib/shuffle';
 import { useNav } from '../nav';
@@ -592,32 +593,80 @@ function CumulativeChapterTestScreen({ track, chapter }: { track: Track; chapter
   const [i, setI] = useState(0);
   const [wrong, setWrong] = useState(0);
   const [picked, setPicked] = useState<number | null>(null);
-  const [doneState, setDoneState] = useState<'active' | 'passed' | 'failed'>('active');
+  const [missedQs, setMissedQs] = useState<QuizQuestion[]>([]);
+  const [doneState, setDoneState] = useState<'active' | 'passed' | 'conditional' | 'failed' | 'rescue'>('active');
+  const [rescueQs, setRescueQs] = useState<QuizQuestion[]>([]);
+  const [rescueIdx, setRescueIdx] = useState(0);
+  const [rescuePicked, setRescuePicked] = useState<number | null>(null);
+  const [rescueUsed, setRescueUsed] = useState(false);
 
-  const q = questions[i];
+  const q = doneState === 'rescue' ? rescueQs[rescueIdx] : questions[i];
   const livesLeft = Math.max(0, CHAPTER_TEST_MAX_WRONG + 1 - wrong);
+  const scopeStart = chapter <= 10 ? Math.max(3, chapter - 2) : 3;
 
   useEffect(() => { preloadSfx(); }, []);
   useEffect(() => {
     stopAllSpeech();
-    if (doneState !== 'active' || !q) return;
+    if ((doneState !== 'active' && doneState !== 'rescue') || !q) return;
     if (q.audio && (q.kind === 'listen' || q.kind === 'ox')) {
       sayKorean(q.audio, { zone: q.audio.length >= 4 ? 'natural' : 'precise' });
     }
-  }, [i, q, doneState]);
+    // Prefetch next question's audio (N+1) unless Data Saver is on
+    if (!s.dataSaver && doneState === 'active') {
+      const nextQ = questions[i + 1];
+      if (nextQ?.audio) prefetchKoreanAudio(nextQ.audio, { zone: nextQ.audio.length >= 4 ? 'natural' : 'precise' });
+    }
+  }, [i, rescueIdx, q, doneState, questions, s.dataSaver]);
 
   const choose = (optIdx: number) => {
-    if (picked !== null || !q || doneState !== 'active') return;
+    if (!q) return;
+    if (doneState === 'rescue') {
+      if (rescuePicked !== null) return;
+      setRescuePicked(optIdx);
+      const isRight = optIdx === q.answer;
+      playSfx(isRight ? 'correct' : 'wrong', s.sound);
+      return;
+    }
+    if (picked !== null || doneState !== 'active') return;
     setPicked(optIdx);
     const isRight = optIdx === q.answer;
     playSfx(isRight ? 'correct' : 'wrong', s.sound);
     if (q.wordId) recordMissed(q.wordId, !isRight);
-    if (!isRight) setWrong((w) => w + 1);
+    if (!isRight) {
+      setWrong((w) => w + 1);
+      setMissedQs((prev) => [...prev, q]);
+    }
   };
 
   const next = () => {
     stopAllSpeech();
-    // 4 or more wrong => immediate fail; cannot advance to the next chapter
+    if (doneState === 'rescue') {
+      const curRescue = rescueQs[rescueIdx];
+      const ok = curRescue && rescuePicked === curRescue.answer;
+      if (!ok) {
+        playSfx('fail', s.sound);
+        setRescuePicked(null);
+        setDoneState('failed');
+        return;
+      }
+      if (rescueIdx + 1 < rescueQs.length) {
+        setRescuePicked(null);
+        setRescueIdx((k) => k + 1);
+        return;
+      }
+      // Passed all 3 targeted mini-drill questions => Conditional Soft-Pass!
+      // Keep missed words weighted extra so they return in the next chapter's test.
+      for (const mq of missedQs) {
+        if (mq.wordId) recordMissed(mq.wordId, true);
+      }
+      completeStep(track, chapter, 5);
+      addXp(45);
+      playSfx('complete', s.sound);
+      setDoneState('conditional');
+      return;
+    }
+
+    // 4 or more wrong => fail & offer 60s targeted mini-drill or fresh 20-Q retake
     if (wrong > CHAPTER_TEST_MAX_WRONG) {
       playSfx('fail', s.sound);
       setDoneState('failed');
@@ -635,6 +684,21 @@ function CumulativeChapterTestScreen({ track, chapter }: { track: Track; chapter
     setDoneState('passed');
   };
 
+  const startRescueDrill = () => {
+    stopAllSpeech();
+    const drill = shuffle(missedQs).slice(0, 3).map((mq, idx) => {
+      if (mq.kind === 'ox') return { ...mq, id: `rescue-${idx}` };
+      const sh = shuffleOptions(mq.options, mq.answer);
+      return { ...mq, id: `rescue-${idx}`, options: sh.options, answer: sh.answer };
+    });
+    if (!drill.length) return;
+    setRescueQs(drill);
+    setRescueIdx(0);
+    setRescuePicked(null);
+    setRescueUsed(true);
+    setDoneState('rescue');
+  };
+
   const retakeFresh = () => {
     stopAllSpeech();
     const seen = new Set<string>();
@@ -647,55 +711,87 @@ function CumulativeChapterTestScreen({ track, chapter }: { track: Track; chapter
     setI(0);
     setWrong(0);
     setPicked(null);
+    setMissedQs([]);
+    setRescueUsed(false);
     setAttempt((a) => a + 1);
     setDoneState('active');
   };
 
-  if (doneState !== 'active') {
-    const passed = doneState === 'passed';
-    const answeredCount = passed ? questions.length : i + 1;
+  if (doneState === 'passed' || doneState === 'conditional' || doneState === 'failed') {
+    const passed = doneState === 'passed' || doneState === 'conditional';
+    const isConditional = doneState === 'conditional';
+    const answeredCount = doneState === 'passed' ? questions.length : i + 1;
     const correctCount = Math.max(0, answeredCount - wrong);
     const acc = Math.round((correctCount / Math.max(1, questions.length)) * 100);
     const nextCh = Math.min(150, chapter + 1);
+
+    // Mistake Cause Diagnosis (Listening vs Context/Grammar vs Vocabulary)
+    const causeCounts = { listen: 0, fill: 0, vocab: 0 };
+    for (const mq of missedQs) {
+      if (mq.kind === 'listen') causeCounts.listen++;
+      else if (mq.kind === 'fill') causeCounts.fill++;
+      else causeCounts.vocab++;
+    }
+    const topCause =
+      causeCounts.listen >= causeCounts.fill && causeCounts.listen >= causeCounts.vocab
+        ? { id: '🎧 Fokus: Pendengaran & Pelafalan', en: '🎧 Focus: Listening & Pronunciation', count: causeCounts.listen }
+        : causeCounts.fill >= causeCounts.vocab
+          ? { id: '📝 Fokus: Konteks & Tata Bahasa', en: '📝 Focus: Context & Particles', count: causeCounts.fill }
+          : { id: '📖 Fokus: Makna Kosakata', en: '📖 Focus: Vocabulary Meaning', count: causeCounts.vocab };
+
     return (
       <View style={{ flex: 1, backgroundColor: C.bg }}>
         {passed ? (
-          <FullMascot k="tiger_done" maxH={height * 0.4} />
+          <FullMascot k="tiger_done" maxH={height * 0.38} />
         ) : (
-          <View style={{ alignItems: 'center', paddingTop: 54 }}>
-            <Mascot k="tiger_study" width={165} />
+          <View style={{ alignItems: 'center', paddingTop: 46 }}>
+            <Mascot k="tiger_study" width={155} />
           </View>
         )}
-        <View style={{ paddingHorizontal: 24, marginTop: 12 }}>
-          <Text style={{ fontSize: 27, fontWeight: '900', color: passed ? C.skyDark : C.heart, textAlign: 'center' }}>
-            {passed
-              ? (nl === 'id' ? `Lulus Ujian Bab ${chapter}!` : `Chapter ${chapter} Passed!`)
-              : (nl === 'id' ? 'Belum Lulus · Ulangi Ujian' : 'Not Passed · Retake Exam')}
+        <View style={{ paddingHorizontal: 24, marginTop: 10 }}>
+          <Text style={{ fontSize: 26, fontWeight: '900', color: passed ? C.skyDark : C.heart, textAlign: 'center' }}>
+            {isConditional
+              ? (nl === 'id' ? `Lulus Bersyarat · Bab ${chapter}!` : `Conditional Pass · Ch. ${chapter}!`)
+              : passed
+                ? (nl === 'id' ? `Lulus Ujian Bab ${chapter}!` : `Chapter ${chapter} Passed!`)
+                : (nl === 'id' ? 'Belum Lulus · 60 Detik Latihan!' : 'Not Passed · 60s Target Drill!')}
           </Text>
-          <Text style={{ fontSize: 14.5, color: C.sub, textAlign: 'center', marginTop: 6, lineHeight: 21 }}>
-            {passed
+          <Text style={{ fontSize: 14, color: C.sub, textAlign: 'center', marginTop: 6, lineHeight: 20 }}>
+            {isConditional
               ? (nl === 'id'
-                  ? `Bab ${nextCh} sekarang sudah terbuka! Kamu menguasai materi Bab 3–${chapter}.`
-                  : `Chapter ${nextCh} is now unlocked! You mastered cumulative material from Ch. 3–${chapter}.`)
-              : (nl === 'id'
-                  ? `Salah ${wrong} soal (4 salah atau lebih belum bisa naik ke Bab ${nextCh}). Coba lagi dengan 20 soal acak baru!`
-                  : `Missed ${wrong} questions (4+ wrong blocks Chapter ${nextCh}). Retake now with a brand-new random 20-question test!`)}
+                  ? `Hebat! Kamu menaklukkan 3 soal latihan fokus. Bab ${nextCh} terbuka, dan kata lemah tadi akan muncul lagi di ujian berikutnya!`
+                  : `Nice save! You aced the 3-question recovery drill. Ch. ${nextCh} is unlocked, and those weak words will return on your next test!`)
+              : passed
+                ? (nl === 'id'
+                    ? `Bab ${nextCh} sekarang sudah terbuka! Kamu menguasai materi Bab ${scopeStart}–${chapter}.`
+                    : `Chapter ${nextCh} is now unlocked! You mastered cumulative material from Ch. ${scopeStart}–${chapter}.`)
+                : (nl === 'id'
+                    ? `Salah ${wrong} soal (4+ salah belum membuka Bab ${nextCh}). Selesaikan 3 soal kilat dari kesalahanmu untuk Lulus Bersyarat, atau ulangi 20 soal acak baru!`
+                    : `Missed ${wrong} questions (4+ wrong blocks Ch. ${nextCh}). Ace a 60s 3-question mini drill on your mistakes for a Conditional Pass, or retake a brand-new random 20-Q exam!`)}
           </Text>
 
-          <View style={{ flexDirection: 'row', gap: 12, marginTop: 18 }}>
-            <Card style={{ flex: 1, padding: 14, alignItems: 'center' }}>
-              <Text style={{ fontSize: 24, fontWeight: '900', color: passed ? C.green : C.heart }}>
+          {!passed && missedQs.length > 0 ? (
+            <Card style={{ marginTop: 14, padding: 12, backgroundColor: '#FFFBEB', borderWidth: 1, borderColor: '#FDE68A' }}>
+              <Text style={{ fontSize: 12.5, fontWeight: '800', color: '#92400E', textAlign: 'center' }}>
+                {topCause[nl]} ({topCause.count} {nl === 'id' ? 'salah' : 'missed'})
+              </Text>
+            </Card>
+          ) : null}
+
+          <View style={{ flexDirection: 'row', gap: 12, marginTop: 14 }}>
+            <Card style={{ flex: 1, padding: 13, alignItems: 'center' }}>
+              <Text style={{ fontSize: 23, fontWeight: '900', color: passed ? C.green : C.heart }}>
                 {correctCount}/{CHAPTER_TEST_SIZE}
               </Text>
-              <Text style={{ fontSize: 12, color: C.sub, marginTop: 2 }}>
+              <Text style={{ fontSize: 11.5, color: C.sub, marginTop: 2 }}>
                 {nl === 'id' ? `Salah ${wrong} (maks. 3)` : `${wrong} wrong (max 3)`}
               </Text>
             </Card>
-            <Card style={{ flex: 1, padding: 14, alignItems: 'center' }}>
-              <Text style={{ fontSize: 24, fontWeight: '900', color: C.skyDark }}>
-                {passed ? '+60 XP' : `${acc}%`}
+            <Card style={{ flex: 1, padding: 13, alignItems: 'center' }}>
+              <Text style={{ fontSize: 23, fontWeight: '900', color: C.skyDark }}>
+                {passed ? (isConditional ? '+45 XP' : '+60 XP') : `${acc}%`}
               </Text>
-              <Text style={{ fontSize: 12, color: C.sub, marginTop: 2 }}>
+              <Text style={{ fontSize: 11.5, color: C.sub, marginTop: 2 }}>
                 {passed ? (nl === 'id' ? `Akurasi ${acc}%` : `${acc}% Accuracy`) : (nl === 'id' ? `Percobaan #${attempt}` : `Attempt #${attempt}`)}
               </Text>
             </Card>
@@ -717,7 +813,7 @@ function CumulativeChapterTestScreen({ track, chapter }: { track: Track; chapter
               ) : null}
               <Pressable
                 onPress={() => nav.reset({ name: 'tabs', tab: 'learn' })}
-                style={{ alignItems: 'center', paddingVertical: 10 }}
+                style={{ alignItems: 'center', paddingVertical: 8 }}
               >
                 <Text style={{ color: C.skyDark, fontWeight: '800', fontSize: 14.5 }}>
                   {nl === 'id' ? 'Kembali ke Beranda' : 'Back to Home'}
@@ -726,16 +822,33 @@ function CumulativeChapterTestScreen({ track, chapter }: { track: Track; chapter
             </>
           ) : (
             <>
-              <CTA
-                label={nl === 'id' ? 'Ulangi Ujian (20 Soal Acak Baru)' : 'Retake Exam (New Random 20 Qs)'}
-                icon="refresh"
+              {!rescueUsed && missedQs.length >= 2 ? (
+                <CTA
+                  label={nl === 'id' ? '⚡ Latihan Kilat 3 Soal (Lulus Bersyarat)' : '⚡ 60s Mini Drill (3 Qs → Conditional Pass)'}
+                  icon="flash"
+                  onPress={startRescueDrill}
+                />
+              ) : null}
+              <Pressable
                 onPress={retakeFresh}
-              />
+                style={{
+                  paddingVertical: 14,
+                  borderRadius: 16,
+                  backgroundColor: !rescueUsed && missedQs.length >= 2 ? '#fff' : C.skyDark,
+                  borderWidth: 1.5,
+                  borderColor: C.skyDark,
+                  alignItems: 'center',
+                }}
+              >
+                <Text style={{ color: !rescueUsed && missedQs.length >= 2 ? C.skyDark : '#fff', fontWeight: '800', fontSize: 15 }}>
+                  ↻ {nl === 'id' ? 'Ulangi Ujian (20 Soal Acak Baru)' : 'Retake Exam (New Random 20 Qs)'}
+                </Text>
+              </Pressable>
               <Pressable
                 onPress={() => nav.reset({ name: 'tabs', tab: 'learn' })}
-                style={{ alignItems: 'center', paddingVertical: 10 }}
+                style={{ alignItems: 'center', paddingVertical: 8 }}
               >
-                <Text style={{ color: C.sub, fontWeight: '700', fontSize: 14.5 }}>
+                <Text style={{ color: C.sub, fontWeight: '700', fontSize: 14 }}>
                   {nl === 'id' ? 'Pelajari Ulang Bab Ini' : 'Review This Chapter First'}
                 </Text>
               </Pressable>
@@ -747,7 +860,8 @@ function CumulativeChapterTestScreen({ track, chapter }: { track: Track; chapter
   }
 
   if (!q) return null;
-  const isRight = picked === q.answer;
+  const activePicked = doneState === 'rescue' ? rescuePicked : picked;
+  const isRight = activePicked === q.answer;
   const feedbackAnswer =
     q.kind === 'ox' && q.realMeaning
       ? `${q.ko} = ${q.realMeaning[nl]}`
@@ -756,20 +870,35 @@ function CumulativeChapterTestScreen({ track, chapter }: { track: Track; chapter
   return (
     <Screen>
       <View style={{ paddingHorizontal: 18, paddingTop: 10 }}>
-        <Text style={{ textAlign: 'center', color: C.skyDark, fontSize: 13, fontWeight: '800' }}>
-          {nl === 'id'
-            ? `Ujian Bab ${chapter} ★ · Akumulasi Bab 3–${chapter}`
-            : `Ch. ${chapter} Test ★ · Cumulative Ch. 3–${chapter}`}
+        <Text style={{ textAlign: 'center', color: doneState === 'rescue' ? '#B45309' : C.skyDark, fontSize: 13, fontWeight: '800' }}>
+          {doneState === 'rescue'
+            ? (nl === 'id' ? `⚡ Latihan Kilat Pemulihan · 3/3 untuk Lulus Bersyarat` : `⚡ 60s Target Mini Drill · 3/3 for Conditional Pass`)
+            : (nl === 'id'
+                ? `Ujian Bab ${chapter} ★ · Akumulasi Bab ${scopeStart}–${chapter}`
+                : `Ch. ${chapter} Test ★ · Cumulative Ch. ${scopeStart}–${chapter}`)}
         </Text>
         <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 8 }}>
           <RoundIcon name="close" size={34} onPress={() => nav.reset({ name: 'tabs', tab: 'learn' })} />
-          <Progress value={(i + (picked !== null ? 1 : 0)) / questions.length} style={{ flex: 1, marginHorizontal: 12 }} />
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-            <Text style={{ fontWeight: '900', color: wrong >= CHAPTER_TEST_MAX_WRONG ? C.heart : C.sub, fontSize: 12.5 }}>
-              ✕ {wrong}/{CHAPTER_TEST_MAX_WRONG}
+          <Progress
+            value={
+              doneState === 'rescue'
+                ? (rescueIdx + (rescuePicked !== null ? 1 : 0)) / Math.max(1, rescueQs.length)
+                : (i + (picked !== null ? 1 : 0)) / questions.length
+            }
+            style={{ flex: 1, marginHorizontal: 12 }}
+          />
+          {doneState === 'rescue' ? (
+            <Text style={{ fontWeight: '900', color: '#B45309', fontSize: 12.5 }}>
+              ⚡ {rescueIdx + 1}/{rescueQs.length}
             </Text>
-            <Hearts n={livesLeft} />
-          </View>
+          ) : (
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+              <Text style={{ fontWeight: '900', color: wrong >= CHAPTER_TEST_MAX_WRONG ? C.heart : C.sub, fontSize: 12.5 }}>
+                ✕ {wrong}/{CHAPTER_TEST_MAX_WRONG}
+              </Text>
+              <Hearts n={livesLeft} />
+            </View>
+          )}
         </View>
       </View>
 
@@ -777,22 +906,24 @@ function CumulativeChapterTestScreen({ track, chapter }: { track: Track; chapter
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
           <View
             style={{
-              backgroundColor: q.isWeak ? '#FEF3C7' : C.skySoft,
+              backgroundColor: doneState === 'rescue' || q.isWeak ? '#FEF3C7' : C.skySoft,
               borderRadius: 99,
               paddingHorizontal: 10,
               paddingVertical: 4,
             }}
           >
-            <Text style={{ fontSize: 11.5, fontWeight: '800', color: q.isWeak ? '#B45309' : C.skyDark }}>
-              {q.isWeak
-                ? (nl === 'id' ? `🔥 Kata Sering Salah · Bab ${q.fromChapter ?? chapter}` : `🔥 Weak Word · Ch. ${q.fromChapter ?? chapter}`)
-                : q.fromChapter && q.fromChapter < chapter
-                  ? (nl === 'id' ? `📚 Ulasan Bab ${q.fromChapter}` : `📚 Review · Ch. ${q.fromChapter}`)
-                  : (nl === 'id' ? `⭐ Bab ${chapter}` : `⭐ Ch. ${chapter}`)}
+            <Text style={{ fontSize: 11.5, fontWeight: '800', color: doneState === 'rescue' || q.isWeak ? '#B45309' : C.skyDark }}>
+              {doneState === 'rescue'
+                ? (nl === 'id' ? '⚡ Fokus Kesalahanmu' : '⚡ Targeting Your Mistake')
+                : q.isWeak
+                  ? (nl === 'id' ? `🔥 Kata Sering Salah · Bab ${q.fromChapter ?? chapter}` : `🔥 Weak Word · Ch. ${q.fromChapter ?? chapter}`)
+                  : q.fromChapter && q.fromChapter < chapter
+                    ? (nl === 'id' ? `📚 Ulasan Bab ${q.fromChapter}` : `📚 Review · Ch. ${q.fromChapter}`)
+                    : (nl === 'id' ? `⭐ Bab ${chapter}` : `⭐ Ch. ${chapter}`)}
             </Text>
           </View>
           <Text style={{ fontSize: 12.5, fontWeight: '800', color: C.sub }}>
-            {i + 1} / {questions.length}
+            {doneState === 'rescue' ? `${rescueIdx + 1} / ${rescueQs.length}` : `${i + 1} / ${questions.length}`}
           </Text>
         </View>
 
@@ -828,13 +959,13 @@ function CumulativeChapterTestScreen({ track, chapter }: { track: Track; chapter
                 { idx: 1, icon: 'close' as const, label: nl === 'id' ? 'SALAH (X)' : 'FALSE (X)', accent: C.heart },
               ].map((btn) => {
                 const isAnswer = btn.idx === q.answer;
-                const isPicked = picked === btn.idx;
-                const bg = picked === null ? '#fff' : isAnswer ? C.greenBg : isPicked ? '#FFF1F2' : '#fff';
-                const border = picked === null ? C.line : isAnswer ? C.green : isPicked ? C.heart : C.lineSoft;
+                const isPicked = activePicked === btn.idx;
+                const bg = activePicked === null ? '#fff' : isAnswer ? C.greenBg : isPicked ? '#FFF1F2' : '#fff';
+                const border = activePicked === null ? C.line : isAnswer ? C.green : isPicked ? C.heart : C.lineSoft;
                 return (
                   <Pressable
                     key={btn.idx}
-                    disabled={picked !== null}
+                    disabled={activePicked !== null}
                     onPress={() => choose(btn.idx)}
                     style={({ pressed }) => ({
                       flex: 1,
@@ -845,7 +976,7 @@ function CumulativeChapterTestScreen({ track, chapter }: { track: Track; chapter
                       borderColor: border,
                       alignItems: 'center',
                       justifyContent: 'center',
-                      opacity: picked !== null && !isAnswer && !isPicked ? 0.45 : pressed ? 0.88 : 1,
+                      opacity: activePicked !== null && !isAnswer && !isPicked ? 0.45 : pressed ? 0.88 : 1,
                       ...shadow,
                     })}
                   >
@@ -887,15 +1018,15 @@ function CumulativeChapterTestScreen({ track, chapter }: { track: Track; chapter
                 key={idx}
                 n={idx + 1}
                 title={o.title}
-                onPress={picked === null ? () => choose(idx) : undefined}
-                state={picked === null ? 'idle' : idx === q.answer ? 'correct' : idx === picked ? 'wrong' : 'dim'}
+                onPress={activePicked === null ? () => choose(idx) : undefined}
+                state={activePicked === null ? 'idle' : idx === q.answer ? 'correct' : idx === activePicked ? 'wrong' : 'dim'}
               />
             ))}
           </>
         )}
       </ScrollView>
 
-      {picked !== null ? (
+      {activePicked !== null ? (
         <FeedbackBar
           ok={isRight}
           answer={feedbackAnswer}
@@ -1149,6 +1280,16 @@ function ChapterDialogue({
     clearPending();
     stopAllSpeech();
   }, []);
+
+  // Sliding-window preload for Panda & Tiger turns (N+1, N+2) unless Data Saver is on
+  const { s: dlgStore } = useStore();
+  useEffect(() => {
+    if (dlgStore.dataSaver) return;
+    for (const offset of [0, 1, 2]) {
+      const target = lines[shown + offset];
+      if (target) prefetchKoreanAudio(target.ko, { voice: target.voice, zone: 'natural' });
+    }
+  }, [lines, shown, dlgStore.dataSaver]);
 
   const speakTurn = (idx: number, chain: boolean) => {
     const line = lines[idx];

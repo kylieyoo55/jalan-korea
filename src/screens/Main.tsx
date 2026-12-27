@@ -1057,12 +1057,25 @@ export function ProfileScreen() {
             <Ionicons name="chevron-forward" size={18} color={C.muted} />
           </Pressable>
 
-          <View style={{ flexDirection: 'row', alignItems: 'center', padding: 14 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', padding: 14, borderBottomWidth: 1, borderBottomColor: C.lineSoft }}>
             <Ionicons name="volume-high-outline" size={20} color={C.skyDark} style={{ marginRight: 12 }} />
             <Text style={{ flex: 1, fontSize: 15, fontWeight: '600', color: C.text }}>
               {nl === 'id' ? 'Efek Suara' : 'Sound Effects'}
             </Text>
             <Switch value={s.sound} onValueChange={(v) => set({ sound: v })} trackColor={{ true: C.sky, false: '#CBD5E1' }} />
+          </View>
+
+          <View style={{ flexDirection: 'row', alignItems: 'center', padding: 14 }}>
+            <Ionicons name="cellular-outline" size={20} color={C.skyDark} style={{ marginRight: 12 }} />
+            <View style={{ flex: 1, marginRight: 10 }}>
+              <Text style={{ fontSize: 15, fontWeight: '600', color: C.text }}>
+                {nl === 'id' ? 'Mode Hemat Data' : 'Data Saver Mode'}
+              </Text>
+              <Text style={{ fontSize: 11.5, color: C.sub, marginTop: 1 }}>
+                {nl === 'id' ? 'Utamakan cache · matikan preload audio otomatis' : 'Cache first · pause automatic audio preloading'}
+              </Text>
+            </View>
+            <Switch value={s.dataSaver} onValueChange={(v) => set({ dataSaver: v })} trackColor={{ true: C.sky, false: '#CBD5E1' }} />
           </View>
         </Card>
 

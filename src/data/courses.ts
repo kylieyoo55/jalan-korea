@@ -621,7 +621,8 @@ export function buildCumulativeChapterTest(
   avoidSigs: Set<string> = new Set(),
 ): QuizQuestion[] {
   const curCh = Math.max(3, Math.min(TOTAL_CHAPTERS, Math.floor(chapter)));
-  const startCh = 3; // Strictly skip Hangul Ch. 1–2; start from words & sentences (Basic Lv.2 / Ch.3+)
+  // Smooth beginner curve: Ch.3–10 caps cumulative scope to the last 3 chapters; Ch.11+ expands to full Ch.3..curCh!
+  const startCh = curCh <= 10 ? Math.max(3, curCh - 2) : 3;
 
   // Gather chapters 3..curCh (cap scan at 36 chapters by sampling earlier ones + always including recent 8 chapters)
   const chapterNums: number[] = [];

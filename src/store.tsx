@@ -28,6 +28,8 @@ export type State = {
   streak: number;
   lastStudy: string | null;
   sound: boolean;
+  /** Low-bandwidth mode: disables automatic background audio preloading */
+  dataSaver: boolean;
   /** Active chapter (1..150) per track */
   currentChapter: Record<Track, number>;
   /** Highest unlocked chapter (1..150) per track */
@@ -62,6 +64,7 @@ const initial: State = {
   streak: 0,
   lastStudy: null,
   sound: true,
+  dataSaver: false,
   currentChapter: { general: 1, topik: 1, eps: 1 },
   unlockedChapter: { general: 1, topik: 1, eps: 1 },
   chapterSteps: {},

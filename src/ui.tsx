@@ -190,7 +190,7 @@ const PITCH: Record<Voice, number> = {
  */
 export function sayKorean(
   text: string,
-  opts?: { rate?: number; voice?: Voice; zone?: AudioZone; onDone?: () => void },
+  opts?: { rate?: number; voice?: Voice; zone?: AudioZone; onStart?: () => void; onDone?: () => void },
 ) {
   if (!text.trim()) { opts?.onDone?.(); return; }
   const zone = resolveAudioZone(text, opts?.zone ?? 'auto');
@@ -202,14 +202,12 @@ export function sayKorean(
   const deviceFallback = () => {
     cancelGoogleTts();
     stopAudioPlayer();
+    opts?.onStart?.();
     if (Platform.OS === 'web') sayWebKorean(text, rate, pitch, opts?.onDone, voice, zone === 'precise');
     else sayNativeKorean(text, rate, pitch, opts?.onDone, voice);
   };
 
   const studioOrDeviceFallback = () => {
-    // Zone A (Hangul letters & 1~3 char words like 아, 오이, 자두, 원숭이, 복숭아):
-    // NEVER play ElevenLabs studio clips (AI voices distort isolated 1~3 char Korean syllables).
-    // Always use exact standard/dictionary pronunciation instead!
     if (zone === 'natural') {
       const studioUrl = lookupStudioAudio(text, gender);
       if (studioUrl) {
@@ -220,7 +218,10 @@ export function sayKorean(
             : rate <= 0.65
               ? 0.78
               : 1;
-        if (playUri(studioUrl, opts?.onDone, playRate)) return;
+        if (playUri(studioUrl, opts?.onDone, playRate)) {
+          opts?.onStart?.();
+          return;
+        }
       }
     }
     deviceFallback();
@@ -228,7 +229,7 @@ export function sayKorean(
 
   if (googleTtsOn) {
     stopAllSpeech();
-    speakGoogleKorean(text, rate, studioOrDeviceFallback, voice, opts?.onDone, zone);
+    speakGoogleKorean(text, rate, studioOrDeviceFallback, voice, opts?.onDone, zone, opts?.onStart);
     return;
   }
   studioOrDeviceFallback();
