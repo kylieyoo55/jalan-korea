@@ -27,7 +27,8 @@ import {
   type Voice,
 } from './googleTts';
 import { IMG, ImgKey } from './images';
-import { stopAudioPlayer } from './lib/audioPlayer';
+import { lookupStudioAudio, preloadAudioBank } from './lib/audioBank';
+import { playUri, stopAudioPlayer } from './lib/audioPlayer';
 import { initAudio, playSfx } from './sfx';
 import { useStore } from './store';
 import { C, R, examChip, shadow } from './theme';
@@ -38,7 +39,9 @@ export const setToast = (fn: Toast) => { toastFn = fn; };
 export const showToast: Toast = (msg) => { toastFn(msg); };
 
 let webUtter: SpeechSynthesisUtterance | null = null;
+let lastWebCancelAt = 0;
 if (Platform.OS === 'web' && typeof window !== 'undefined' && window.speechSynthesis) {
+  void preloadAudioBank();
   const ss = window.speechSynthesis;
   ss.getVoices();
   ss.addEventListener?.('voiceschanged', () => ss.getVoices());
@@ -51,60 +54,132 @@ if (Platform.OS === 'web' && typeof window !== 'undefined' && window.speechSynth
   window.addEventListener('touchend', unlock, true);
 }
 
-function webKoreanVoice(): SpeechSynthesisVoice | null {
+const MALE_VOICE_RE = /injoon|hyunsu|bongjin|gookmin|minsu|joon|jinho|seunghyun|male|남자|남성/i;
+const FEMALE_VOICE_RE = /sunhi|heami|jimin|seohyeon|soonbok|yujin|yuna|sora|female|여자|여성/i;
+const isMaleVoiceId = (v?: Voice) => v === 'm1' || v === 'm2' || v === 'm3';
+
+function webKoreanVoice(voice?: Voice, precise = false): { voice: SpeechSynthesisVoice | null; matchedGender: boolean } {
   const ss = typeof window !== 'undefined' ? window.speechSynthesis : undefined;
-  if (!ss) return null;
+  if (!ss) return { voice: null, matchedGender: false };
   const vs = ss.getVoices().filter((v) => v.lang.toLowerCase().replace('_', '-').startsWith('ko'));
-  if (!vs.length) return null;
-  const score = (v: SpeechSynthesisVoice) =>
+  if (!vs.length) return { voice: null, matchedGender: false };
+
+  // Zone A (1~3 Korean chars & Hangul jamo): prioritize ultra-accurate standard announcer TTS (local SAPI Heami / Google 한국의 / SunHi)
+  if (precise && !voice) {
+    const rankPrecise = (v: SpeechSynthesisVoice) =>
+      (v.lang.toLowerCase().replace('_', '-') === 'ko-kr' ? 4 : 0) +
+      (v.localService ? 5 : 0) +
+      (/heami|sunhi|google/i.test(v.name) ? 3 : 0);
+    return { voice: vs.sort((a, b) => rankPrecise(b) - rankPrecise(a))[0], matchedGender: true };
+  }
+
+  const wantMale = isMaleVoiceId(voice);
+  const wantFemale = Boolean(voice && !wantMale);
+  const rank = (v: SpeechSynthesisVoice) =>
     (v.lang.toLowerCase().replace('_', '-') === 'ko-kr' ? 4 : 0) +
-    (/natural|online|neural|google/i.test(v.name) ? 3 : 0) +
+    (/natural|online|neural/i.test(v.name) ? 5 : /google/i.test(v.name) ? 3 : 0) +
     (v.localService ? 0 : 1);
-  return vs.sort((a, b) => score(b) - score(a))[0];
+
+  if (wantMale) {
+    const males = vs.filter((v) => MALE_VOICE_RE.test(v.name)).sort((a, b) => rank(b) - rank(a));
+    if (males.length) {
+      const idx = voice === 'm2' ? 1 : voice === 'm3' ? 2 : 0;
+      return { voice: males[idx % males.length], matchedGender: true };
+    }
+    // Chrome on Windows often only ships female Korean voices (Google 한국의 ignores pitch, while local SAPI voices obey pitch).
+    const pitchCapable = vs.filter((v) => v.localService).sort((a, b) => rank(b) - rank(a));
+    return { voice: pitchCapable[0] ?? vs.sort((a, b) => rank(b) - rank(a))[0], matchedGender: false };
+  }
+
+  if (wantFemale) {
+    const females = vs.filter((v) => FEMALE_VOICE_RE.test(v.name) || (!MALE_VOICE_RE.test(v.name) && /google/i.test(v.name)))
+      .sort((a, b) => rank(b) - rank(a));
+    if (females.length) {
+      const idx = voice === 'f2' ? 1 : voice === 'f3' ? 2 : voice === 'f4' ? 3 : 0;
+      return { voice: females[idx % females.length], matchedGender: true };
+    }
+  }
+
+  return { voice: vs.sort((a, b) => rank(b) - rank(a))[0], matchedGender: !wantMale };
 }
 
-function sayWebKorean(text: string, rate = 0.88, pitch = 1, onDone?: () => void) {
+function sayWebKorean(text: string, rate = 0.88, pitch = 1, onDone?: () => void, voice?: Voice, precise = false) {
   const ss = typeof window !== 'undefined' ? window.speechSynthesis : undefined;
   if (!ss) { onDone?.(); return; }
-  const v = ss.getVoices().length ? webKoreanVoice() : null;
+  const picked = ss.getVoices().length ? webKoreanVoice(voice, precise) : { voice: null, matchedGender: false };
+  const v = picked.voice;
   const u = new SpeechSynthesisUtterance(normalizeKoreanSpeech(text));
   u.lang = v?.lang ?? 'ko-KR';
   if (v) u.voice = v;
   u.rate = rate;
-  u.pitch = pitch;
+  // For Zone A (1~3 chars & Hangul without explicit character), keep crystal-clear neutral pitch 1.0
+  if (precise && !voice) {
+    u.pitch = 1.0;
+  } else if (isMaleVoiceId(voice)) {
+    // When a real male voice is selected, keep pitch natural; when falling back to a female voice for a male character, lower pitch clearly.
+    u.pitch = picked.matchedGender
+      ? (voice === 'm3' ? 0.92 : voice === 'm2' ? 0.97 : 1.0)
+      : (voice === 'm3' ? 0.62 : voice === 'm2' ? 0.68 : 0.74);
+  } else {
+    u.pitch = picked.matchedGender ? Math.min(1.12, Math.max(0.96, pitch)) : pitch;
+  }
   u.onend = () => onDone?.();
   u.onerror = () => onDone?.();
   webUtter = u;
   ss.resume();
+  const recentlyCancelled = Date.now() - lastWebCancelAt < 120;
   if (ss.speaking || ss.pending) {
     ss.cancel();
-    setTimeout(() => { if (webUtter === u) ss.speak(u); }, 70);
+    lastWebCancelAt = Date.now();
+    setTimeout(() => { if (webUtter === u) ss.speak(u); }, 90);
+  } else if (recentlyCancelled) {
+    setTimeout(() => { if (webUtter === u) ss.speak(u); }, 90);
   } else {
     ss.speak(u);
   }
 }
 
 let nativeSeq = 0;
-function sayNativeKorean(text: string, rate = 0.88, pitch = 1, onDone?: () => void) {
+let nativeKoVoices: Speech.Voice[] | null = null;
+function loadNativeKoVoices(): Promise<Speech.Voice[]> {
+  if (nativeKoVoices) return Promise.resolve(nativeKoVoices);
+  return Speech.getAvailableVoicesAsync()
+    .then((all) => {
+      nativeKoVoices = all.filter((v) => (v.language || '').toLowerCase().replace('_', '-').startsWith('ko'));
+      return nativeKoVoices;
+    })
+    .catch(() => []);
+}
+
+function sayNativeKorean(text: string, rate = 0.88, pitch = 1, onDone?: () => void, voice?: Voice) {
   initAudio();
   const seq = ++nativeSeq;
-  const speakNow = () => {
+  const speakNow = async () => {
     if (seq !== nativeSeq) return;
+    const koVoices = await loadNativeKoVoices();
+    if (seq !== nativeSeq) return;
+    const wantMale = isMaleVoiceId(voice);
+    const pool = koVoices.filter((v) =>
+      wantMale ? MALE_VOICE_RE.test(`${v.name} ${v.identifier}`) : FEMALE_VOICE_RE.test(`${v.name} ${v.identifier}`),
+    );
+    const chosen = pool[0];
+    const finalPitch = wantMale ? (chosen ? 0.98 : 0.74) : pitch;
     Speech.speak(normalizeKoreanSpeech(text), {
       language: 'ko-KR',
+      ...(chosen ? { voice: chosen.identifier } : {}),
       rate,
-      pitch,
+      pitch: finalPitch,
       onDone,
       onError: () => onDone?.(),
     });
   };
   Speech.isSpeakingAsync()
-    .then((busy) => (busy ? Speech.stop().finally(() => setTimeout(speakNow, 60)) : speakNow()))
-    .catch(speakNow);
+    .then((busy) => (busy ? Speech.stop().finally(() => setTimeout(() => { void speakNow(); }, 60)) : speakNow()))
+    .catch(() => { void speakNow(); });
 }
 
 const PITCH: Record<Voice, number> = {
-  f1: 1.06, f2: 1.18, f3: 1.1, f4: 0.96, m1: 0.82, m2: 0.74, m3: 0.65,
+  f1: 1.04, f2: 1.1, f3: 1.06, f4: 0.98, m1: 0.74, m2: 0.68, m3: 0.62,
 };
 
 /**
@@ -121,25 +196,55 @@ export function sayKorean(
   const zone = resolveAudioZone(text, opts?.zone ?? 'auto');
   const rate = opts?.rate ?? (zone === 'precise' ? 0.82 : 0.92);
   const voice = opts?.voice;
+  const gender = isMaleVoiceId(voice) ? 'male' : 'female';
   const pitch = voice ? PITCH[voice] : 1;
-  const fallback = () => {
-    if (Platform.OS === 'web') sayWebKorean(text, rate, pitch, opts?.onDone);
-    else sayNativeKorean(text, rate, pitch, opts?.onDone);
+
+  const deviceFallback = () => {
+    cancelGoogleTts();
+    stopAudioPlayer();
+    if (Platform.OS === 'web') sayWebKorean(text, rate, pitch, opts?.onDone, voice, zone === 'precise');
+    else sayNativeKorean(text, rate, pitch, opts?.onDone, voice);
   };
+
+  const studioOrDeviceFallback = () => {
+    // Zone A (Hangul letters & 1~3 char words like 아, 오이, 자두, 원숭이, 복숭아):
+    // NEVER play ElevenLabs studio clips (AI voices distort isolated 1~3 char Korean syllables).
+    // Always use exact standard/dictionary pronunciation instead!
+    if (zone === 'natural') {
+      const studioUrl = lookupStudioAudio(text, gender);
+      if (studioUrl) {
+        stopAllSpeech();
+        const playRate =
+          opts?.rate !== undefined
+            ? Math.max(0.65, Math.min(1.2, opts.rate))
+            : rate <= 0.65
+              ? 0.78
+              : 1;
+        if (playUri(studioUrl, opts?.onDone, playRate)) return;
+      }
+    }
+    deviceFallback();
+  };
+
   if (googleTtsOn) {
     stopAllSpeech();
-    speakGoogleKorean(text, rate, fallback, voice, opts?.onDone, zone);
+    speakGoogleKorean(text, rate, studioOrDeviceFallback, voice, opts?.onDone, zone);
     return;
   }
-  fallback();
+  studioOrDeviceFallback();
 }
 
 export function stopAllSpeech() {
   nativeSeq++;
+  webUtter = null;
   cancelGoogleTts();
   stopAudioPlayer();
-  if (Platform.OS === 'web' && typeof window !== 'undefined') window.speechSynthesis?.cancel();
-  else Speech.stop().catch(() => {});
+  if (Platform.OS === 'web' && typeof window !== 'undefined') {
+    window.speechSynthesis?.cancel();
+    lastWebCancelAt = Date.now();
+  } else {
+    Speech.stop().catch(() => {});
+  }
 }
 
 export function ToastHost() {

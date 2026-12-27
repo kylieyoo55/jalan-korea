@@ -8,6 +8,7 @@ export type Route =
   | { name: 'native' }
   | { name: 'track' }
   | { name: 'level' }
+  | { name: 'levelTest' }
   | { name: 'tabs'; tab?: Tab }
   | { name: 'hangul' }
   | { name: 'lesson'; track: Track; chapter: number; step: number }

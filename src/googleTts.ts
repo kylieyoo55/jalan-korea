@@ -27,23 +27,29 @@ const CHIRP3_VOICES: Record<Voice, string> = {
 };
 
 const PRECISE_VOICES: Record<'female' | 'male', string[]> = {
-  female: ['ko-KR-Wavenet-A', 'ko-KR-Standard-A'],
-  male: ['ko-KR-Wavenet-C', 'ko-KR-Standard-C'],
+  female: ['ko-KR-Standard-A', 'ko-KR-Wavenet-A'],
+  male: ['ko-KR-Standard-C', 'ko-KR-Wavenet-C'],
 };
 
 /** Strips punctuation & spaces to count core Hangul/letter length for Hybrid Audio routing. */
 const coreText = (text: string) => text.replace(/[\s.,?!~…"'()\-–—:;/·\[\]{}]/g, '');
 
-/** Detects standalone Hangul jamo (consonants/vowels) or short words <= 3 chars (Zone A: Precise). */
+/**
+ * Strict 2-Zone Korean Audio Router:
+ * - Zone A ('precise'): Standalone Hangul jamo (ㄱ-ㅎ, ㅏ-ㅣ) OR any 1~3 character word (e.g. 아, 오이, 자두, 원숭이, 복숭아).
+ *   ALWAYS routed to accurate standard/WaveNet/device TTS (never AI conversational models that distort short syllables).
+ * - Zone B ('natural'): 4+ character words, phrases, and full sentences / K-Drama dialogues.
+ *   Routed to natural human Korean speech (Chirp3-HD / studio voice).
+ */
 export function resolveAudioZone(text: string, hint: AudioZone = 'auto'): 'precise' | 'natural' {
-  if (hint === 'precise' || hint === 'natural') return hint;
+  if (hint === 'precise') return 'precise';
   const trimmed = text.trim();
-  // Pure Hangul jamo (ㄱ-ㅎ, ㅏ-ㅣ) always uses precise pronunciation
+  // Pure Hangul jamo (ㄱ-ㅎ, ㅏ-ㅣ) ALWAYS uses precise pronunciation
   if (/^[\u3131-\u3163\u1100-\u11FF\s,·/]+$/.test(trimmed)) return 'precise';
-  // Multi-word sentence or sentence-ending punctuation -> natural conversational model
-  if (/[?!.]/.test(trimmed) && coreText(trimmed).length > 3) return 'natural';
   const len = [...coreText(trimmed)].length;
-  return len <= 3 ? 'precise' : 'natural';
+  // 1~3 Korean characters ALWAYS use precise clear audio (even if caller passed hint='natural')
+  if (len <= 3) return 'precise';
+  return 'natural';
 }
 
 /** Converts bare Hangul jamo into speakable syllable cues so Google TTS articulates consonants & vowels cleanly. */
@@ -58,7 +64,20 @@ const JAMO_SPEECH: Record<string, string> = {
 export function normalizeKoreanSpeech(text: string): string {
   const t = text.trim();
   if (t.length === 1 && JAMO_SPEECH[t]) return JAMO_SPEECH[t];
-  return t;
+  return t
+    // Replace any standalone bare Hangul jamo (e.g. ㅏ, ㅓ, ㅗ, ㅜ, ㄱ) with its exact Korean spoken syllable
+    .replace(/[\u3131-\u3163]/g, (ch) => JAMO_SPEECH[ch] ?? ch)
+    // Remove expressive wave/tilde symbols (e.g. "또 와~" -> "또 와") so TTS never says "물결표"
+    .replace(/[~～]+/g, '')
+    // Turn ellipses into a soft pause instead of reading "말줄임표"
+    .replace(/…+|\.{2,}/g, ', ')
+    // Strip standalone Korean chat laughter/crying jamo (ㅎㅎ, ㅋㅋ, ㅠㅠ, ㅜㅜ)
+    .replace(/(^|\s)[ㅋㅎㅠㅜ]{2,}(?=\s|[.,?!]|$)/g, ' ')
+    // Strip emojis & decorative symbols / arrows / stars / quotation marks
+    .replace(/\p{Extended_Pictographic}/gu, '')
+    .replace(/[·•→←↔★☆♥♡♪♫※—–|/"'“”‘’()\[\]{}]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 
 const cache = new Map<string, Promise<string>>();
@@ -74,12 +93,12 @@ const hash = (s: string) => {
 
 function calibrateRate(zone: 'precise' | 'natural', rate: number): { ttsRate: number; playRate: number } {
   if (zone === 'precise') {
-    const ttsRate = rate <= 0.65 ? 0.68 : Math.max(0.75, Math.min(0.88, rate));
+    const ttsRate = rate <= 0.65 ? 0.68 : Math.max(0.72, Math.min(0.9, rate));
     return { ttsRate, playRate: 1 };
   }
-  // Chirp3-HD natural conversational pacing
-  const ttsRate = rate <= 0.65 ? 0.74 : Math.max(0.76, Math.min(0.92, +(rate * 0.94).toFixed(2)));
-  const playRate = rate <= 0.65 ? 0.86 : 1;
+  // Chirp3-HD natural conversational pacing (respects slower rates such as K-Drama 0.85)
+  const ttsRate = rate <= 0.65 ? 0.75 : Math.max(0.78, Math.min(1.02, +rate.toFixed(2)));
+  const playRate = rate <= 0.65 ? 0.9 : 1;
   return { ttsRate, playRate };
 }
 
@@ -105,13 +124,19 @@ async function synthesize(text: string, voiceName: string, ttsRate: number): Pro
   return file.uri;
 }
 
+const NEURAL2_FALLBACK: Record<'female' | 'male', string> = {
+  female: 'ko-KR-Neural2-A',
+  male: 'ko-KR-Neural2-C',
+};
+
 async function fetchHybridAudio(text: string, zone: 'precise' | 'natural', ttsRate: number, voice?: Voice): Promise<string> {
   const speakText = normalizeKoreanSpeech(text);
   const isMale = voice === 'm1' || voice === 'm2' || voice === 'm3';
+  const gender = isMale ? 'male' : 'female';
   const candidates =
     zone === 'precise'
-      ? PRECISE_VOICES[isMale ? 'male' : 'female']
-      : [CHIRP3_VOICES[voice ?? 'f1'], PRECISE_VOICES[isMale ? 'male' : 'female'][0]];
+      ? PRECISE_VOICES[gender]
+      : [CHIRP3_VOICES[voice ?? 'f1'], NEURAL2_FALLBACK[gender], PRECISE_VOICES[gender][0]];
 
   let lastErr: unknown;
   for (const name of candidates) {

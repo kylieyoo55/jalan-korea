@@ -10,12 +10,13 @@ import { useLayoutMode } from '../components/DeviceFrame';
 import { HomeTiger } from '../components/HomeTiger';
 import { TrackModal } from '../components/TrackModal';
 import {
-  BAND_LABELS,
-  TOTAL_CHAPTERS,
-  bandOfChapter,
+  TRACK_LEVELS,
   checkpointAfterChapter,
   getChapter,
+  levelOfChapter,
   lookupWordById,
+  stepLabelFor,
+  stepSubFor,
 } from '../data/courses';
 import { KDRAMA_SCENES } from '../data/kdrama';
 import { googleTtsOn } from '../googleTts';
@@ -123,8 +124,8 @@ function NodePulse({ on, children }: { on: boolean; children: React.ReactNode })
 }
 
 /* ---------- 5+1 Winding Pastel Blossom Macaron Roadmap ---------- */
-const ROW_H = 128;
-const MAP_TOP = 88;
+const ROW_H = 160;
+const MAP_TOP = 104;
 
 function ChapterRoadmap({
   done,
@@ -142,10 +143,10 @@ function ChapterRoadmap({
   const nl = s.nl;
   const [measuredW, setMeasuredW] = useState(0);
   const w = measuredW || Math.max(320, winW - 24);
-  const H = MAP_TOP + 6 * ROW_H + 26;
+  const H = MAP_TOP + 6 * ROW_H + 44;
   const activeIdx = Math.min(5, done);
   const pts = STEP_NAMES.map((_, i) => ({
-    x: w * (i % 2 === 0 ? 0.3 : 0.7),
+    x: w * (i % 2 === 0 ? 0.29 : 0.71),
     y: MAP_TOP + i * ROW_H + 34,
   }));
 
@@ -158,9 +159,9 @@ function ChapterRoadmap({
       style={{ marginTop: 14, marginHorizontal: 12, height: H }}
     >
       {/* Subtle floating white clouds matching user roadmap mockup */}
-      <Ionicons name="cloud" size={64} color="rgba(255,255,255,0.85)" style={{ position: 'absolute', left: -6, top: 185 }} />
-      <Ionicons name="cloud" size={76} color="rgba(255,255,255,0.82)" style={{ position: 'absolute', right: -10, top: 310 }} />
-      <Ionicons name="cloud" size={58} color="rgba(255,255,255,0.85)" style={{ position: 'absolute', left: -4, bottom: 110 }} />
+      <Ionicons name="cloud" size={64} color="rgba(255,255,255,0.85)" style={{ position: 'absolute', left: -6, top: 220 }} />
+      <Ionicons name="cloud" size={76} color="rgba(255,255,255,0.82)" style={{ position: 'absolute', right: -10, top: 390 }} />
+      <Ionicons name="cloud" size={58} color="rgba(255,255,255,0.85)" style={{ position: 'absolute', left: -4, bottom: 135 }} />
 
       {w > 0 ? (
         <Svg width={w} height={H} style={{ position: 'absolute', left: 0, top: 0 }}>
@@ -172,7 +173,7 @@ function ChapterRoadmap({
                 key={i}
                 d={`M${p.x} ${p.y} C${mx} ${p.y} ${mx} ${q.y} ${q.x} ${q.y}`}
                 stroke={i < done ? '#8BC6F2' : '#DCECF8'}
-                strokeWidth={5}
+                strokeWidth={5.5}
                 strokeLinecap="round"
                 fill="none"
               />
@@ -191,34 +192,34 @@ function ChapterRoadmap({
               <Tap
                 key={i}
                 onPress={locked ? undefined : () => onOpenStep(i)}
-                style={{ position: 'absolute', top: pts[i].y - 38, left: pts[i].x - 76, width: 152, alignItems: 'center' }}
+                style={{ position: 'absolute', top: pts[i].y - 57, left: pts[i].x - 90, width: 180, alignItems: 'center' }}
               >
                 <NodePulse on={current}>
                   <View style={{ opacity: locked ? 0.56 : 1, alignItems: 'center', justifyContent: 'center' }}>
-                    <Img k={ROAD_MACS[i]} width={isExam ? 92 : 84} />
+                    <Img k={ROAD_MACS[i]} width={isExam ? 144 : 134} />
                     {isDone ? (
                       <Ionicons
                         name="checkmark-circle"
-                        size={26}
+                        size={28}
                         color={C.green}
-                        style={{ position: 'absolute', right: -4, bottom: -2, backgroundColor: '#fff', borderRadius: 13 }}
+                        style={{ position: 'absolute', right: 2, bottom: 2, backgroundColor: '#fff', borderRadius: 14 }}
                       />
                     ) : null}
                     {locked ? (
                       <View
                         style={{
-                          position: 'absolute', right: -2, bottom: -2, width: 24, height: 24, borderRadius: 12,
+                          position: 'absolute', right: 4, bottom: 4, width: 26, height: 26, borderRadius: 13,
                           backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center', ...shadow,
                         }}
                       >
-                        <Ionicons name="lock-closed" size={13} color={C.muted} />
+                        <Ionicons name="lock-closed" size={14} color={C.muted} />
                       </View>
                     ) : null}
                   </View>
                 </NodePulse>
 
                 {current ? (
-                  <View pointerEvents="none" style={{ position: 'absolute', top: -72, left: (152 - 82) / 2 }}>
+                  <View pointerEvents="none" style={{ position: 'absolute', top: isExam ? -52 : -56, left: (180 - 82) / 2 }}>
                     <TigerHop />
                   </View>
                 ) : null}
@@ -230,10 +231,10 @@ function ChapterRoadmap({
                     color: current ? C.skyDark : locked ? C.muted : C.text, textAlign: 'center', marginTop: 4,
                   }}
                 >
-                  {i + 1}. {stepName[nl]}
+                  {i + 1}. {stepLabelFor(chapterNum, i, nl) || stepName[nl]}
                 </Text>
                 <Text numberOfLines={1} style={{ fontSize: 11.5, color: C.sub, textAlign: 'center' }}>
-                  {isExam ? (nl === 'id' ? 'Ujian Akhir Bab' : 'Chapter Test') : i === 0 ? chapterHook : STEP_NAMES[i][nl === 'id' ? 'en' : 'id']}
+                  {stepSubFor(chapterNum, i, nl) || (isExam ? (nl === 'id' ? 'Ujian Akhir Bab' : 'Chapter Test') : i === 0 ? chapterHook : '')}
                 </Text>
               </Tap>
             );
@@ -243,51 +244,66 @@ function ChapterRoadmap({
   );
 }
 
-/* ---------- 150-Chapter Horizontal Strip with 3-Chapter Check Tests & Ch.150 Final Exam ---------- */
+/* ---------- Level-Organized Horizontal Strip (Momoring-style CEFR & Exam Levels) ---------- */
 function ChapterStrip({ track }: { track: Track }) {
   const { s, setTrackChapter } = useStore();
+  const { isAdmin } = useAuth();
   const nav = useNav();
   const nl = s.nl;
   const activeCh = s.currentChapter[track];
   const unlocked = s.unlockedChapter[track];
   const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
 
-  // Show a generous window around active chapter + easy jump across 1..150 via band filter pills
-  const [band, setBand] = useState(() => bandOfChapter(activeCh));
-  useEffect(() => { setBand(bandOfChapter(activeCh)); }, [activeCh, track]);
+  const levels = TRACK_LEVELS[track];
+  const [lvIdx, setLvIdx] = useState(() => levelOfChapter(track, activeCh).idx);
+  useEffect(() => { setLvIdx(levelOfChapter(track, activeCh).idx); }, [activeCh, track]);
 
-  const from = band * 30 + 1;
-  const to = Math.min(TOTAL_CHAPTERS, from + 29);
-  const chapters = useMemo(() => Array.from({ length: to - from + 1 }, (_, k) => from + k), [from, to]);
+  const activeLevel = levels[lvIdx] ?? levels[0];
+  const chapters = useMemo(
+    () => Array.from({ length: activeLevel.to - activeLevel.from + 1 }, (_, k) => activeLevel.from + k),
+    [activeLevel.from, activeLevel.to],
+  );
 
   return (
     <View style={{ marginTop: 18 }}>
-      <View style={{ paddingHorizontal: 18, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+      <View style={{ paddingHorizontal: 18 }}>
         <Text style={{ fontSize: 16, fontWeight: '800', color: C.text }}>
-          {nl === 'id' ? `Kurikulum 150 Bab · ${TRACK_META[track].name.id}` : `150 Chapters · ${TRACK_META[track].name.en}`}
+          {nl === 'id' ? `Kurikulum per Level · ${TRACK_META[track].name.id}` : `Levels · ${TRACK_META[track].name.en}`}
         </Text>
       </View>
 
-      {/* Band filter pills (Ch 1-30, 31-60, 61-90, 91-120, 121-150) */}
+      {/* Level filter pills (Starter / Beginner / Pre-Intermediate / Intermediate / Upper-Int / Advanced / Master or TOPIK Lv.1-6) */}
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 16, gap: 7, paddingTop: 10 }}>
-        {BAND_LABELS[track].map((lbl, idx) => {
-          const on = idx === band;
+        {levels.map((lv, idx) => {
+          const on = idx === lvIdx;
           return (
             <Pressable
-              key={idx}
-              onPress={() => setBand(idx)}
+              key={lv.idx}
+              onPress={() => setLvIdx(idx)}
               style={{
-                paddingHorizontal: 12, paddingVertical: 6, borderRadius: 14,
+                paddingHorizontal: 13, paddingVertical: 7, borderRadius: 14,
                 backgroundColor: on ? C.skyDark : '#fff', borderWidth: 1, borderColor: on ? C.skyDark : C.line,
               }}
             >
-              <Text style={{ fontSize: 12, fontWeight: '700', color: on ? '#fff' : C.sub }}>
-                {idx * 30 + 1}–{(idx + 1) * 30}
+              <Text style={{ fontSize: 12.5, fontWeight: '700', color: on ? '#fff' : C.sub }}>
+                {lv.short[nl]}
               </Text>
             </Pressable>
           );
         })}
       </ScrollView>
+
+      {/* Active Level Summary Pill (chapter count range shown ONLY to admin kylieyoo55@gmail.com) */}
+      <View style={{ paddingHorizontal: 18, paddingTop: 8, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+        <Text numberOfLines={1} style={{ flex: 1, fontSize: 12.5, fontWeight: '700', color: C.skyDark }}>
+          {activeLevel.label[nl]} · {activeLevel.cefr}
+        </Text>
+        {isAdmin ? (
+          <Text style={{ fontSize: 11.5, color: C.muted, fontWeight: '600', marginLeft: 8 }}>
+            {nl === 'id' ? `Bab ${activeLevel.from}–${activeLevel.to}` : `Ch. ${activeLevel.from}–${activeLevel.to}`}
+          </Text>
+        ) : null}
+      </View>
 
       <ScrollView ref={scrollRef} horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 16, paddingVertical: 12, gap: 10 }}>
         {chapters.map((num) => {
@@ -372,7 +388,7 @@ function ChapterStrip({ track }: { track: Track }) {
 /* ---------- 1. Learn Tab (Home Screen) ---------- */
 export function HomeScreen() {
   const displayName = useDisplayName();
-  const { s } = useStore();
+  const { s, set } = useStore();
   const { trialActive, trialDaysLeft } = useSubscription();
   const nav = useNav();
   const ins = useSafeAreaInsets();
@@ -463,7 +479,7 @@ export function HomeScreen() {
             <View style={{ flex: 1 }}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                 <Text style={{ fontSize: 13, fontWeight: '800', color: C.skyDark }}>
-                  {TRACK_META[track].name[nl]} · {nl === 'id' ? `Bab ${chNum}/150` : `Ch. ${chNum}/150`}
+                  {levelOfChapter(track, chNum).short[nl]} · {nl === 'id' ? `Bab ${chNum}` : `Ch. ${chNum}`}
                 </Text>
                 <Pressable onPress={() => nav.push({ name: 'hangul' })} style={{ backgroundColor: C.skySoft, borderRadius: 8, paddingHorizontal: 8, paddingVertical: 2 }}>
                   <Text style={{ fontSize: 11.5, fontWeight: '700', color: C.skyDark }}>가 {nl === 'id' ? 'Lab Hangul' : 'Hangul Lab'}</Text>
@@ -514,26 +530,107 @@ export function HomeScreen() {
         {/* 150-Chapter Strip + 3-Chapter Check Tests + Ch.150 Final Exam */}
         <ChapterStrip track={track} />
 
-        {/* Switch Track Card */}
-        <Tap onPress={() => setTrackOpen(true)} style={{ marginHorizontal: 16, marginTop: 14 }}>
-          <Card style={{ flexDirection: 'row', alignItems: 'center', paddingRight: 14, paddingVertical: 12 }}>
-            <View style={{ width: 92, height: 68, alignItems: 'center', justifyContent: 'center', marginLeft: 6 }}>
-              <Mascot k="tiger_study" width={74} />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={{ fontSize: 12, color: C.sub }}>{tr('switchTrack', nl)}</Text>
-              <Text style={{ fontSize: 16.5, fontWeight: '800', color: C.text, marginTop: 2 }}>
-                General 150 · TOPIK 150 · EPS-TOPIK 150
-              </Text>
-              <Text style={{ fontSize: 12, color: C.skyDark, marginTop: 2, fontWeight: '600' }}>
-                {nl === 'id' ? 'Ketuk untuk ganti jalur atau lompat bab' : 'Tap to switch track or jump chapters'}
-              </Text>
-            </View>
-            <View style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: C.skySoft, alignItems: 'center', justifyContent: 'center' }}>
-              <Ionicons name="swap-horizontal" size={20} color={C.skyDark} />
+        {/* Horizontal Switch Track Card: [Mascot] | [Change to Exam + Title + compact logo pills] | [Right Arrow] */}
+        {track === 'general' ? (
+          <Card style={{ marginHorizontal: 16, marginTop: 14, paddingVertical: 14, paddingHorizontal: 14 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+              <Pressable onPress={() => setTrackOpen(true)} style={{ width: 68, height: 60, alignItems: 'center', justifyContent: 'center', marginRight: 12 }}>
+                <Mascot k="tiger_study" width={64} />
+              </Pressable>
+              <View style={{ flex: 1 }}>
+                <Pressable onPress={() => setTrackOpen(true)}>
+                  <Text style={{ fontSize: 11.5, fontWeight: '700', color: C.skyDark }}>
+                    {nl === 'id' ? 'Ganti ke Ujian' : 'Change to Exam'}
+                  </Text>
+                  <Text style={{ fontSize: 17, fontWeight: '800', color: C.text, marginTop: 1 }}>
+                    {nl === 'id' ? 'Persiapan Ujian' : 'Exam Prep'}
+                  </Text>
+                </Pressable>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7, marginTop: 6, flexWrap: 'wrap' }}>
+                  <Pressable
+                    onPress={() => set({ track: 'topik' })}
+                    style={{
+                      flexDirection: 'row', alignItems: 'center',
+                      backgroundColor: '#EEF2FF', borderWidth: 1, borderColor: '#C7D2FE',
+                      borderRadius: 9, paddingHorizontal: 9, paddingVertical: 4,
+                    }}
+                  >
+                    <Ionicons name="school" size={12.5} color="#4F46E5" style={{ marginRight: 4 }} />
+                    <Text style={{ fontSize: 11.5, fontWeight: '800', color: '#4F46E5' }}>TOPIK</Text>
+                  </Pressable>
+                  <Pressable
+                    onPress={() => set({ track: 'eps' })}
+                    style={{
+                      flexDirection: 'row', alignItems: 'center',
+                      backgroundColor: '#E6F7F4', borderWidth: 1, borderColor: '#99F6E4',
+                      borderRadius: 9, paddingHorizontal: 9, paddingVertical: 4,
+                    }}
+                  >
+                    <Ionicons name="briefcase" size={12.5} color="#0F766E" style={{ marginRight: 4 }} />
+                    <Text style={{ fontSize: 11.5, fontWeight: '800', color: '#0F766E' }}>EPS-TOPIK</Text>
+                  </Pressable>
+                </View>
+              </View>
+              <Pressable
+                onPress={() => setTrackOpen(true)}
+                style={{ width: 38, height: 38, borderRadius: 19, backgroundColor: C.skySoft, alignItems: 'center', justifyContent: 'center', marginLeft: 8 }}
+              >
+                <Ionicons name="swap-horizontal" size={20} color={C.skyDark} />
+              </Pressable>
             </View>
           </Card>
-        </Tap>
+        ) : (
+          <Card style={{ marginHorizontal: 16, marginTop: 14, paddingVertical: 14, paddingHorizontal: 14 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+              <Pressable onPress={() => set({ track: 'general' })} style={{ width: 68, height: 60, alignItems: 'center', justifyContent: 'center', marginRight: 12 }}>
+                <Mascot k="tiger_study" width={64} />
+              </Pressable>
+              <View style={{ flex: 1 }}>
+                <Pressable onPress={() => set({ track: 'general' })}>
+                  <Text style={{ fontSize: 11.5, fontWeight: '700', color: C.skyDark }}>
+                    {nl === 'id' ? 'Ganti ke Umum' : 'Change to General'}
+                  </Text>
+                  <Text style={{ fontSize: 17, fontWeight: '800', color: C.text, marginTop: 1 }}>
+                    {nl === 'id' ? 'General Hangul' : 'General Korean'}
+                  </Text>
+                </Pressable>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7, marginTop: 6, flexWrap: 'wrap' }}>
+                  <Pressable
+                    onPress={() => set({ track: 'general' })}
+                    style={{
+                      flexDirection: 'row', alignItems: 'center',
+                      backgroundColor: C.skySoft, borderWidth: 1, borderColor: C.skyPastel,
+                      borderRadius: 9, paddingHorizontal: 9, paddingVertical: 4,
+                    }}
+                  >
+                    <Ionicons name="book" size={12.5} color={C.skyDark} style={{ marginRight: 4 }} />
+                    <Text style={{ fontSize: 11.5, fontWeight: '800', color: C.skyDark }}>
+                      {nl === 'id' ? 'Starter → Master' : 'Starter → Master'}
+                    </Text>
+                  </Pressable>
+                  <Pressable
+                    onPress={() => set({ track: track === 'topik' ? 'eps' : 'topik' })}
+                    style={{
+                      flexDirection: 'row', alignItems: 'center',
+                      backgroundColor: '#F8FAFC', borderWidth: 1, borderColor: C.line,
+                      borderRadius: 9, paddingHorizontal: 8, paddingVertical: 4,
+                    }}
+                  >
+                    <Text style={{ fontSize: 11.5, fontWeight: '700', color: C.sub }}>
+                      {track === 'topik' ? 'EPS-TOPIK →' : 'TOPIK →'}
+                    </Text>
+                  </Pressable>
+                </View>
+              </View>
+              <Pressable
+                onPress={() => set({ track: 'general' })}
+                style={{ width: 38, height: 38, borderRadius: 19, backgroundColor: C.skySoft, alignItems: 'center', justifyContent: 'center', marginLeft: 8 }}
+              >
+                <Ionicons name="swap-horizontal" size={20} color={C.skyDark} />
+              </Pressable>
+            </View>
+          </Card>
+        )}
       </ScrollView>
 
       <TrackModal visible={trackOpen} onClose={() => setTrackOpen(false)} />
@@ -603,16 +700,44 @@ export function ReviewScreen() {
   );
 }
 
-/* ---------- 3. Tryout Tab (50 Mock Exam Sets for TOPIK I, TOPIK II, EPS-TOPIK) ---------- */
+/* ---------- 3. Tryout Tab (Mock Exam Sets Organized by Exam & Level) ---------- */
 const EXAMS: ('TOPIK I' | 'TOPIK II' | 'EPS-TOPIK')[] = ['TOPIK I', 'TOPIK II', 'EPS-TOPIK'];
 const EXAM_COLOR: Record<(typeof EXAMS)[number], string> = { 'TOPIK I': 'sky', 'TOPIK II': 'indigo', 'EPS-TOPIK': 'teal' };
+
+type ExamLevelBand = { id: string; label: { id: string; en: string }; sub: { id: string; en: string }; from: number; to: number };
+const EXAM_LEVEL_BANDS: Record<(typeof EXAMS)[number], ExamLevelBand[]> = {
+  'TOPIK I': [
+    { id: 't1-lv1', label: { id: 'Level 1 · Beginner', en: 'Level 1 · Beginner' }, sub: { id: 'Dasar TOPIK I (Set 1–25)', en: 'TOPIK I Foundations (Sets 1–25)' }, from: 1, to: 25 },
+    { id: 't1-lv2', label: { id: 'Level 2 · Pre-Int', en: 'Level 2 · Pre-Int' }, sub: { id: 'Lulus TOPIK I (Set 26–50)', en: 'TOPIK I Mastery (Sets 26–50)' }, from: 26, to: 50 },
+  ],
+  'TOPIK II': [
+    { id: 't2-lv3', label: { id: 'Level 3 · Intermediate', en: 'Level 3 · Intermediate' }, sub: { id: 'Jembatan TOPIK II (Set 1–13)', en: 'Intermediate Bridge (Sets 1–13)' }, from: 1, to: 13 },
+    { id: 't2-lv4', label: { id: 'Level 4 · Upper-Int', en: 'Level 4 · Upper-Int' }, sub: { id: 'Berita & Grafik (Set 14–26)', en: 'News & Charts (Sets 14–26)' }, from: 14, to: 26 },
+    { id: 't2-lv5', label: { id: 'Level 5 · Advanced', en: 'Level 5 · Advanced' }, sub: { id: 'Esai & Sosial (Set 27–38)', en: 'Essays & Society (Sets 27–38)' }, from: 27, to: 38 },
+    { id: 't2-lv6', label: { id: 'Level 6 · Master', en: 'Level 6 · Master' }, sub: { id: 'Akademis & Final (Set 39–50)', en: 'Academic & Final (Sets 39–50)' }, from: 39, to: 50 },
+  ],
+  'EPS-TOPIK': [
+    { id: 'eps-starter', label: { id: 'Starter · Dasar', en: 'Starter · Basics' }, sub: { id: 'Hangul & Tempat Kerja (Set 1–12)', en: 'Hangul & Workplace (Sets 1–12)' }, from: 1, to: 12 },
+    { id: 'eps-beg', label: { id: 'Beginner · Alat Kerja', en: 'Beginner · Tools' }, sub: { id: 'Alat, Mesin & Instruksi (Set 13–25)', en: 'Tools & Instructions (Sets 13–25)' }, from: 13, to: 25 },
+    { id: 'eps-int', label: { id: 'Intermediate · K3', en: 'Intermediate · Safety' }, sub: { id: 'Keselamatan K3 & Pabrik (Set 26–38)', en: 'Factory Safety & K3 (Sets 26–38)' }, from: 26, to: 38 },
+    { id: 'eps-master', label: { id: 'Master · E-7-4', en: 'Master · E-7-4' }, sub: { id: 'Hukum Kerja & Visa E-7-4 (Set 39–50)', en: 'Labor Law & E-7-4 (Sets 39–50)' }, from: 39, to: 50 },
+  ],
+};
 
 export function TryoutScreen() {
   const { s } = useStore();
   const nav = useNav();
   const nl = s.nl;
   const [exam, setExam] = useState<(typeof EXAMS)[number]>(s.track === 'eps' ? 'EPS-TOPIK' : 'TOPIK I');
-  const sets = useMemo(() => Array.from({ length: 50 }, (_, k) => k + 1), []);
+  const [bandIdx, setBandIdx] = useState(0);
+  useEffect(() => { setBandIdx(0); }, [exam]);
+
+  const bands = EXAM_LEVEL_BANDS[exam];
+  const activeBand = bands[bandIdx] ?? bands[0];
+  const sets = useMemo(
+    () => Array.from({ length: activeBand.to - activeBand.from + 1 }, (_, k) => activeBand.from + k),
+    [activeBand.from, activeBand.to],
+  );
   const doneCount = sets.filter((n) => s.mockDone[`${exam}:${n}`] !== undefined).length;
 
   return (
@@ -635,11 +760,35 @@ export function TryoutScreen() {
           </View>
         </Card>
 
-        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 18, marginBottom: 4 }}>
-          <Text style={{ fontSize: 15.5, fontWeight: '800', color: C.text }}>
-            {exam} · {nl === 'id' ? '50 Paket Tryout' : '50 Mock Tests'}
-          </Text>
-          <Text style={{ fontSize: 12.5, fontWeight: '700', color: C.skyDark }}>{doneCount}/50</Text>
+        {/* Level Tabs inside each Exam Format */}
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 7, paddingTop: 14, paddingBottom: 4 }}>
+          {bands.map((b, idx) => {
+            const on = idx === bandIdx;
+            return (
+              <Pressable
+                key={b.id}
+                onPress={() => setBandIdx(idx)}
+                style={{
+                  paddingHorizontal: 13, paddingVertical: 7, borderRadius: 14,
+                  backgroundColor: on ? C.skyDark : '#fff', borderWidth: 1, borderColor: on ? C.skyDark : C.line,
+                }}
+              >
+                <Text style={{ fontSize: 12.5, fontWeight: '700', color: on ? '#fff' : C.sub }}>
+                  {b.label[nl]}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </ScrollView>
+
+        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 12, marginBottom: 4 }}>
+          <View style={{ flex: 1 }}>
+            <Text style={{ fontSize: 15.5, fontWeight: '800', color: C.text }}>
+              {exam} · {activeBand.label[nl]}
+            </Text>
+            <Text style={{ fontSize: 12, color: C.sub, marginTop: 2 }}>{activeBand.sub[nl]}</Text>
+          </View>
+          <Text style={{ fontSize: 12.5, fontWeight: '700', color: C.skyDark }}>{doneCount}/{sets.length}</Text>
         </View>
 
         {sets.map((num) => {
@@ -687,7 +836,7 @@ export function TryoutScreen() {
 /* ---------- 4. Profile Tab ---------- */
 export function ProfileScreen() {
   const { s, set, reset } = useStore();
-  const { session } = useAuth();
+  const { session, isAdmin } = useAuth();
   const { plan, trialActive, trialDaysLeft } = useSubscription();
   const displayName = useDisplayName();
   const nav = useNav();
@@ -706,7 +855,8 @@ export function ProfileScreen() {
           <View style={{ flex: 1 }}>
             <Text style={{ fontSize: 21, fontWeight: '800', color: C.text }}>{displayName}</Text>
             <Text style={{ fontSize: 13, color: C.skyDark, fontWeight: '700', marginTop: 2 }}>
-              {TRACK_META[s.track].name[nl]} · {nl === 'id' ? `Bab ${s.currentChapter[s.track]}/150` : `Ch. ${s.currentChapter[s.track]}/150`}
+              {TRACK_META[s.track].name[nl]} · {levelOfChapter(s.track, s.currentChapter[s.track]).short[nl]}
+              {isAdmin ? ` (${nl === 'id' ? `Bab ${s.currentChapter[s.track]}/150` : `Ch. ${s.currentChapter[s.track]}/150`})` : ''}
             </Text>
             {session?.user.email ? <Text style={{ fontSize: 12, color: C.sub, marginTop: 2 }}>{session.user.email}</Text> : null}
           </View>

@@ -12,6 +12,7 @@ import {
   getChapter,
   lookupWordById,
 } from '../data/courses';
+import { getHangulStepItems, type HangulLessonItem } from '../data/hangulCurriculum';
 import { tr } from '../i18n';
 import { shuffle, shuffleOptions } from '../lib/shuffle';
 import { useNav } from '../nav';
@@ -63,12 +64,17 @@ function FeedbackBar({ ok, answer, nl, onNext }: { ok: boolean; answer?: string;
 /* ---------- Match Pairs Exercise (Step 2) ---------- */
 function MatchPairs({ words, nl, onComplete }: { words: Word[]; nl: 'id' | 'en'; onComplete: (ok: boolean) => void }) {
   const { s } = useStore();
+  const { height } = useScreenSize();
   const pairs = useMemo(() => words.slice(0, 4), [words]);
   const rightOrder = useMemo(() => shuffle(pairs.map((_, i) => i)), [pairs]);
   const [sel, setSel] = useState<number | null>(null);
   const [matched, setMatched] = useState<number[]>([]);
   const [miss, setMiss] = useState(0);
   const [bad, setBad] = useState<number | null>(null);
+
+  const rows = Math.max(1, pairs.length);
+  const gap = 12;
+  const cardH = Math.max(106, Math.floor((height - 205 - (rows - 1) * gap) / rows));
 
   const pickRight = (i: number) => {
     sayKorean(pairs[i].ko);
@@ -92,48 +98,49 @@ function MatchPairs({ words, nl, onComplete }: { words: Word[]; nl: 'id' | 'en';
       <Text style={{ fontSize: 15.5, fontWeight: '700', color: C.text, textAlign: 'center', marginBottom: 14 }}>
         {nl === 'id' ? 'Pasangkan arti dengan kata Korea' : 'Match each meaning with its Korean word'}
       </Text>
-      <View style={{ flexDirection: 'row', gap: 10 }}>
-        <View style={{ flex: 1, gap: 10 }}>
-          {pairs.map((w, i) => {
-            const done = matched.includes(i);
-            const active = sel === i;
-            return (
-              <Tap key={w.id} onPress={done ? undefined : () => setSel(i)}>
-                <View
-                  style={{
-                    minHeight: 74, borderRadius: 16, padding: 10, alignItems: 'center', justifyContent: 'center',
-                    backgroundColor: done ? C.greenBg : active ? C.skySoft : '#fff',
-                    borderWidth: 2, borderColor: done ? C.greenLine : active ? C.skyDark : C.line,
-                    opacity: done ? 0.55 : 1,
-                  }}
-                >
-                  <Text style={{ textAlign: 'center', fontSize: 14.5, fontWeight: '700', color: C.text }}>{w.m[nl]}</Text>
-                </View>
-              </Tap>
-            );
-          })}
-        </View>
-        <View style={{ flex: 1, gap: 10 }}>
-          {rightOrder.map((i) => {
-            const w = pairs[i];
-            const done = matched.includes(i);
-            return (
-              <Tap key={w.id} onPress={done ? undefined : () => pickRight(i)}>
-                <View
-                  style={{
-                    minHeight: 74, borderRadius: 16, padding: 10, alignItems: 'center', justifyContent: 'center',
-                    backgroundColor: done ? C.greenBg : bad === i ? '#FFF1F2' : '#fff',
-                    borderWidth: 2, borderColor: done ? C.greenLine : bad === i ? C.heart : C.line,
-                    opacity: done ? 0.55 : 1,
-                  }}
-                >
-                  <Text style={{ fontSize: 19, fontWeight: '800', color: C.text }}>{w.ko}</Text>
-                  <Text style={{ fontSize: 11.5, color: C.skyDark, marginTop: 2 }}>{w.rom}</Text>
-                </View>
-              </Tap>
-            );
-          })}
-        </View>
+      <View style={{ flex: 1, gap }}>
+        {pairs.map((wLeft, rowIdx) => {
+          const rightIdx = rightOrder[rowIdx];
+          const wRight = pairs[rightIdx];
+          const leftDone = matched.includes(rowIdx);
+          const leftActive = sel === rowIdx;
+          const rightDone = matched.includes(rightIdx);
+          return (
+            <View key={wLeft.id} style={{ height: cardH, flexDirection: 'row', gap }}>
+              <Pressable
+                onPress={leftDone ? undefined : () => setSel(rowIdx)}
+                style={({ pressed }) => ({
+                  flex: 1, height: cardH, borderRadius: 18, paddingHorizontal: 12, paddingVertical: 8,
+                  alignItems: 'center', justifyContent: 'center', overflow: 'hidden',
+                  backgroundColor: leftDone ? C.greenBg : leftActive ? C.skySoft : '#fff',
+                  borderWidth: 2, borderColor: leftDone ? C.greenLine : leftActive ? C.skyDark : C.line,
+                  opacity: leftDone ? 0.55 : pressed ? 0.92 : 1, ...shadow,
+                })}
+              >
+                <Text numberOfLines={3} adjustsFontSizeToFit style={{ textAlign: 'center', fontSize: 15, fontWeight: '700', color: C.text }}>
+                  {wLeft.m[nl]}
+                </Text>
+              </Pressable>
+              <Pressable
+                onPress={rightDone ? undefined : () => pickRight(rightIdx)}
+                style={({ pressed }) => ({
+                  flex: 1, height: cardH, borderRadius: 18, paddingHorizontal: 12, paddingVertical: 8,
+                  alignItems: 'center', justifyContent: 'center', overflow: 'hidden',
+                  backgroundColor: rightDone ? C.greenBg : bad === rightIdx ? '#FFF1F2' : '#fff',
+                  borderWidth: 2, borderColor: rightDone ? C.greenLine : bad === rightIdx ? C.heart : C.line,
+                  opacity: rightDone ? 0.55 : pressed ? 0.92 : 1, ...shadow,
+                })}
+              >
+                <Text numberOfLines={2} adjustsFontSizeToFit style={{ textAlign: 'center', fontSize: 19, fontWeight: '800', color: C.text }}>
+                  {wRight.ko}
+                </Text>
+                <Text numberOfLines={1} style={{ textAlign: 'center', fontSize: 12, color: C.skyDark, marginTop: 3 }}>
+                  {wRight.rom}
+                </Text>
+              </Pressable>
+            </View>
+          );
+        })}
       </View>
     </View>
   );
@@ -250,6 +257,210 @@ function buildStepItems(ch: Chapter, step: number): StepItem[] {
 }
 
 export function LessonScreen({ track, chapter, step }: { track: Track; chapter: number; step: number }) {
+  const hangulItems = useMemo(() => getHangulStepItems(chapter, step), [chapter, step]);
+  if (hangulItems) {
+    return <HangulChapterPlayer track={track} chapter={chapter} step={step} items={hangulItems} />;
+  }
+  return <StandardLessonScreen track={track} chapter={chapter} step={step} />;
+}
+
+/** Step-by-step Hangul player for Chapters 1 & 2 (ported from jalankorea-app: pure letters, syllables, <=3-char words, ZERO sentences!). */
+function HangulChapterPlayer({
+  track, chapter, step, items,
+}: {
+  track: Track; chapter: number; step: number; items: HangulLessonItem[];
+}) {
+  const { s, addXp, completeStep } = useStore();
+  const nav = useNav();
+  const nl = s.nl;
+  const [i, setI] = useState(0);
+  const [lives, setLives] = useState(5);
+  const [correctCount, setCorrectCount] = useState(0);
+  const [gradedCount, setGradedCount] = useState(0);
+  const [res, setRes] = useState<{ ok: boolean; answer?: string } | null>(null);
+  const [picked, setPicked] = useState<number | null>(null);
+
+  const cur = items[i];
+  const isExam = step === 5;
+
+  useEffect(() => { preloadSfx(); }, []);
+  useEffect(() => {
+    stopAllSpeech();
+    setRes(null);
+    setPicked(null);
+    if (!cur) return;
+    if (cur.k === 'h_card') sayKorean(cur.say, { zone: 'precise', rate: 0.84 });
+    if (cur.k === 'h_hear') sayKorean(cur.say, { zone: 'precise', rate: 0.82 });
+  }, [i, cur]);
+
+  const finish = (finalCorrect: number, finalGraded: number, outOfLives = false) => {
+    const acc = finalGraded > 0 ? Math.round((finalCorrect / finalGraded) * 100) : 100;
+    const passed = !outOfLives && (!isExam || acc >= 70);
+    const xp = passed ? (isExam ? 50 : 25) : 10;
+    if (passed) {
+      completeStep(track, chapter, step);
+      addXp(xp);
+      playSfx(acc >= 100 ? 'perfect' : 'complete', s.sound);
+    } else {
+      playSfx('fail', s.sound);
+    }
+    nav.reset({
+      name: 'complete',
+      xp,
+      acc,
+      passed,
+      title: passed ? tr('amazing', nl) : tr('tryAgain', nl),
+      subtitle: `${TRACK_META[track].name[nl]} · ${nl === 'id' ? `Bab ${chapter}` : `Ch. ${chapter}`} · Step ${step + 1}/6`,
+    });
+  };
+
+  const grade = (ok: boolean, answer?: string) => {
+    if (res) return;
+    playSfx(ok ? 'correct' : 'wrong', s.sound);
+    const nc = correctCount + (ok ? 1 : 0);
+    const ng = gradedCount + 1;
+    setCorrectCount(nc);
+    setGradedCount(ng);
+    setRes({ ok, answer });
+    if (!ok) {
+      const nlives = lives - 1;
+      setLives(nlives);
+      if (nlives <= 0) setTimeout(() => finish(nc, ng, true), 900);
+    }
+  };
+
+  const advance = () => {
+    if (i + 1 >= items.length) finish(correctCount, gradedCount);
+    else setI(i + 1);
+  };
+
+  const hearOpts = useMemo(
+    () => (cur && cur.k === 'h_hear' ? shuffleOptions(cur.opts, cur.ans) : { options: [], answer: 0 }),
+    [cur],
+  );
+
+  if (!cur) return null;
+
+  return (
+    <Screen>
+      <View style={{ paddingHorizontal: 18, paddingTop: 10 }}>
+        <Text style={{ textAlign: 'center', color: C.skyDark, fontSize: 13, fontWeight: '800' }}>
+          {nl === 'id' ? `Bab ${chapter} · Hangul` : `Ch. ${chapter} · Hangul`} · Step {step + 1}/6
+        </Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 8 }}>
+          <RoundIcon name="close" size={34} onPress={() => nav.reset({ name: 'tabs', tab: 'learn' })} />
+          <Progress value={(i + (res ? 1 : 0)) / items.length} style={{ flex: 1, marginHorizontal: 12 }} />
+          <Hearts n={lives} />
+        </View>
+      </View>
+
+      <ScrollView contentContainerStyle={{ flexGrow: 1, padding: 18 }}>
+        {cur.k === 'h_info' ? (
+          <View style={{ flex: 1, justifyContent: 'center' }}>
+            <View style={{ alignItems: 'center', marginBottom: -12, zIndex: 3 }}>
+              <Mascot k="tiger_peek" width={240} />
+            </View>
+            <Card style={{ padding: 24 }}>
+              <Text style={{ fontSize: 40, textAlign: 'center' }}>{cur.art}</Text>
+              <Text style={{ fontSize: 21, fontWeight: '800', color: C.text, textAlign: 'center', marginTop: 10 }}>{cur.title[nl]}</Text>
+              <Text style={{ fontSize: 15, color: C.sub, textAlign: 'center', marginTop: 10, lineHeight: 23 }}>{cur.body[nl]}</Text>
+            </Card>
+            <CTA label={tr('continue', nl)} onPress={advance} style={{ marginTop: 22 }} />
+          </View>
+        ) : cur.k === 'h_card' ? (
+          <View style={{ flex: 1, justifyContent: 'center' }}>
+            <View style={{ alignItems: 'center', marginBottom: -12, zIndex: 3 }}>
+              <Mascot k="tiger_peek" width={250} />
+            </View>
+            <Card style={{ padding: 24 }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                <View style={{ backgroundColor: C.skySoft, borderRadius: 12, paddingHorizontal: 11, paddingVertical: 5 }}>
+                  <Text style={{ fontSize: 11.5, fontWeight: '800', color: C.skyDark, letterSpacing: 0.4 }}>
+                    NEW {cur.badge}
+                  </Text>
+                </View>
+                <View style={{ flexDirection: 'row', gap: 8 }}>
+                  <SpeakerBtn size={44} onPress={() => sayKorean(cur.say, { zone: 'precise', rate: 0.84 })} />
+                  <SpeakerBtn size={44} slow onPress={() => sayKorean(cur.say, { zone: 'precise', rate: 0.65 })} />
+                </View>
+              </View>
+              <Text style={{ fontSize: 54, fontWeight: '800', color: C.text, marginTop: 10 }}>{cur.ko}</Text>
+              <Text style={{ fontSize: 15.5, fontWeight: '600', color: C.sub, marginTop: 2 }}>
+                / {cur.rom} / · {cur.m[nl]}
+              </Text>
+              <View style={{ backgroundColor: C.bg, borderRadius: 16, paddingVertical: 22, marginTop: 18, alignItems: 'center' }}>
+                <Text style={{ fontSize: 52 }}>{cur.art}</Text>
+              </View>
+            </Card>
+            <CTA label={tr('continue', nl)} onPress={advance} style={{ marginTop: 22 }} />
+          </View>
+        ) : cur.k === 'h_hear' ? (
+          <View style={{ flex: 1 }}>
+            <View style={{ alignItems: 'center', marginBottom: -12, zIndex: 3 }}>
+              <Mascot k="tiger_listen" width={205} />
+            </View>
+            <Card style={{ padding: 22, alignItems: 'center', marginBottom: 16 }}>
+              <Text style={{ fontSize: 15, fontWeight: '700', color: C.text, textAlign: 'center' }}>{cur.prompt[nl]}</Text>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14, marginTop: 14 }}>
+                <BigRound icon="volume-high" size={68} onPress={() => sayKorean(cur.say, { zone: 'precise', rate: 0.82 })} />
+                <SpeakerBtn size={44} slow onPress={() => sayKorean(cur.say, { zone: 'precise', rate: 0.65 })} />
+              </View>
+            </Card>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between' }}>
+              {hearOpts.options.map((opt, idx) => {
+                const isAns = idx === hearOpts.answer;
+                const isPicked = idx === picked;
+                return (
+                  <Tap
+                    key={idx}
+                    onPress={res ? undefined : () => { setPicked(idx); grade(isAns, hearOpts.options[hearOpts.answer]); }}
+                    style={{ width: '48.5%', marginBottom: 10 }}
+                  >
+                    <View
+                      style={{
+                        paddingVertical: 20, borderRadius: 18, alignItems: 'center', justifyContent: 'center',
+                        backgroundColor: !res ? '#fff' : isAns ? C.greenBg : isPicked ? '#FFF1F2' : '#fff',
+                        borderWidth: 2, borderColor: !res ? C.line : isAns ? C.greenLine : isPicked ? C.heart : C.line,
+                        opacity: res && !isAns && !isPicked ? 0.55 : 1,
+                        ...shadow,
+                      }}
+                    >
+                      <Text style={{ fontSize: opt.length <= 2 ? 34 : 24, fontWeight: '800', color: C.text }}>{opt}</Text>
+                    </View>
+                  </Tap>
+                );
+              })}
+            </View>
+          </View>
+        ) : cur.k === 'h_build' ? (
+          <SentenceBuilder
+            key={`hb-${i}`}
+            prompt={`${nl === 'id' ? 'Susun huruf untuk:' : 'Combine letters for:'} ${cur.meaning[nl]}`}
+            answer={cur.answer}
+            extras={cur.pieces.filter((p) => !cur.answer.includes(p))}
+            rom={`${cur.result} (${cur.rom})`}
+            nl={nl}
+            locked={!!res}
+            onSubmit={(ok) => {
+              if (ok) sayKorean(cur.result, { zone: 'precise', rate: 0.84 });
+              grade(ok, `${cur.result} (${cur.answer.join(' + ')})`);
+            }}
+          />
+        ) : (
+          <MatchPairs
+            words={cur.pairs.map((p, idx) => ({ id: `hm-${i}-${idx}`, ko: p.ko, rom: p.rom, m: p.m, pos: { id: 'huruf', en: 'letter' } }))}
+            nl={nl}
+            onComplete={(ok) => grade(ok, '')}
+          />
+        )}
+      </ScrollView>
+
+      {res ? <FeedbackBar ok={res.ok} answer={res.answer} nl={nl} onNext={advance} /> : null}
+    </Screen>
+  );
+}
+
+function StandardLessonScreen({ track, chapter, step }: { track: Track; chapter: number; step: number }) {
   const { s, addXp, completeStep, recordMissed } = useStore();
   const nav = useNav();
   const nl = s.nl;
@@ -286,7 +497,7 @@ export function LessonScreen({ track, chapter, step }: { track: Track; chapter: 
     if (passed) {
       completeStep(track, chapter, step);
       addXp(xp);
-      playSfx('complete', s.sound);
+      playSfx(acc >= 100 ? 'perfect' : 'complete', s.sound);
     } else {
       playSfx('fail', s.sound);
     }
@@ -785,6 +996,11 @@ export function CompleteScreen({
   const nav = useNav();
   const { height } = useScreenSize();
   const nl = s.nl;
+
+  useEffect(() => {
+    stopAllSpeech();
+    playSfx(passed ? (acc >= 100 ? 'perfect' : 'complete') : 'fail', s.sound);
+  }, [passed, acc, s.sound]);
 
   return (
     <View style={{ flex: 1, backgroundColor: C.bg }}>

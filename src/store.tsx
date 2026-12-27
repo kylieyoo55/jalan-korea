@@ -106,7 +106,7 @@ const StoreCtx = createContext<Ctx>({
   ready: false,
 });
 
-const KEY = 'jalankorea.v2.state';
+const KEY = 'jalankorea.v2.2.state';
 
 function mergeState(raw: Partial<State>): State {
   return {

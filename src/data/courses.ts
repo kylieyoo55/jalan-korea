@@ -1,210 +1,421 @@
 // Complete 150-chapter x 3-track Korean curriculum engine (General Korean, TOPIK I->II, EPS-TOPIK).
-// Every chapter has a 5+1 roadmap; every 3 chapters (Ch. 3, 6, ..., 147) has a 20-question mini test;
-// Chapter 150 concludes with a 40-question Final Comprehensive Exam & official certificate.
-import vocabRaw from './vocabPool.json';
+// - Ch. 1–2: Authentic step-by-step Hangul (pure letters, syllables & <=3-char words via hangulCurriculum.ts)
+// - Ch. 3: Gentle first-conversation chapter ported from jalankorea-app (Café / Self-Intro / Workplace Rooms)
+// - Ch. 4–59/60: Authentic hand-crafted lessons imported from jalankorea-app weeks (life-3, topik1-3..6, eps-3..6, shared-4..10, mid-25)
+// - Ch. 60/61–150: Fully authored progressive intermediate -> master chapters (ZERO generic loops or boilerplate!)
+// - Every 3 chapters (Ch. 3, 6, ..., 147): 20-question Mini Checkpoint Test
+// - Chapter 150: 40-question Final Comprehensive Exam & official certificate
+import importedData from './chapters/imported.json';
+import generalUpper from './chapters/general_upper.json';
+import topikUpper from './chapters/topik_upper.json';
+import epsUpper from './chapters/eps_upper.json';
 import { romanizeKorean } from '../lib/romanize';
 import { shuffle, shuffleOptions } from '../lib/shuffle';
-import type { Chapter, Checkpoint, G, GrammarPoint, Track, Word } from '../types';
+import type { Chapter, Checkpoint, G, Track, Word } from '../types';
 
-type RawVocab = {
-  id: string;
-  ko: string;
-  rom: string;
-  idM: string;
-  enM: string;
-  exKo: string;
-  exId: string;
-  exEn: string;
-  step: number;
-};
-
-const POOL: RawVocab[] = vocabRaw as RawVocab[];
 export const TOTAL_CHAPTERS = 150;
 
-export const BAND_LABELS: Record<Track, G[]> = {
+type CompactChapter = {
+  n: number;
+  hook: string;
+  title: [string, string];
+  words: [string, string, string, string, string][];
+  dlg: ['p' | 't', string, string, string][];
+  dq: [string, string, string, string, string, string];
+  builds: [string, string, string[], string[]][];
+  fill: [string, string, string, string, string, string, string];
+  speaks: [string, string, string][];
+  gram: [string, string, string, string, string, string, string, string];
+};
+
+const HANGUL_CH1_STEP_NAMES: G[] = [
+  { id: 'Vokal ㅏ ㅓ ㅗ', en: 'Vowels ㅏ ㅓ ㅗ' },
+  { id: 'Vokal ㅐ ㅔ ㅑ', en: 'Vowels ㅐ ㅔ ㅑ' },
+  { id: 'Konsonan ㄱ~ㄹ', en: 'Consonants ㄱ~ㄹ' },
+  { id: 'Konsonan ㅁ~ㅈ', en: 'Consonants ㅁ~ㅈ' },
+  { id: 'Konsonan ㅋ~ㅎ', en: 'Aspirated ㅋ~ㅎ' },
+  { id: 'Ujian Hangul 1 ★', en: 'Hangul 1 Test ★' },
+];
+
+const HANGUL_CH1_STEP_SUBS: G[] = [
+  { id: 'ㅏ ㅓ ㅗ ㅜ ㅡ ㅣ', en: 'ㅏ ㅓ ㅗ ㅜ ㅡ ㅣ' },
+  { id: 'ㅐ ㅔ ㅑ ㅕ ㅛ ㅠ', en: 'ㅐ ㅔ ㅑ ㅕ ㅛ ㅠ' },
+  { id: 'ㄱ ㄴ ㄷ ㄹ', en: 'ㄱ ㄴ ㄷ ㄹ' },
+  { id: 'ㅁ ㅂ ㅅ ㅈ', en: 'ㅁ ㅂ ㅅ ㅈ' },
+  { id: 'ㅎ ㅋ ㅌ ㅍ ㅊ', en: 'ㅎ ㅋ ㅌ ㅍ ㅊ' },
+  { id: 'Ujian Bab 1', en: 'Chapter 1 Test' },
+];
+
+const HANGUL_CH2_STEP_NAMES: G[] = [
+  { id: 'Tegang ㄲ~ㅉ', en: 'Tense ㄲ~ㅉ' },
+  { id: 'Vokal ㅘ ㅝ ㅢ', en: 'Vowels ㅘ ㅝ ㅢ' },
+  { id: 'Batchim ㄴ~ㄹ', en: 'Batchim ㄴ~ㄹ' },
+  { id: 'Batchim ㄱ ㄷ ㅂ', en: 'Batchim ㄱ ㄷ ㅂ' },
+  { id: 'Papan Tanda', en: 'Korean Signs' },
+  { id: 'Ujian Hangul 2 ★', en: 'Hangul 2 Test ★' },
+];
+
+const HANGUL_CH2_STEP_SUBS: G[] = [
+  { id: 'ㄲ ㄸ ㅃ ㅆ ㅉ', en: 'ㄲ ㄸ ㅃ ㅆ ㅉ' },
+  { id: 'ㅘ ㅝ ㅖ ㅚ ㅟ ㅢ', en: 'ㅘ ㅝ ㅖ ㅚ ㅟ ㅢ' },
+  { id: 'ㄴ ㅁ ㅇ ㄹ', en: 'ㄴ ㅁ ㅇ ㄹ' },
+  { id: '7 Bunyi Akhir', en: '7 Final Sounds' },
+  { id: '입구 · 출구 · 화장실', en: '입구 · 출구 · 화장실' },
+  { id: 'Ujian Bab 2', en: 'Chapter 2 Test' },
+];
+
+export function stepLabelFor(chapterNum: number, stepIdx: number, nl: 'id' | 'en'): string {
+  if (chapterNum === 1) return HANGUL_CH1_STEP_NAMES[stepIdx]?.[nl] ?? '';
+  if (chapterNum === 2) return HANGUL_CH2_STEP_NAMES[stepIdx]?.[nl] ?? '';
+  return '';
+}
+
+export function stepSubFor(chapterNum: number, stepIdx: number, nl: 'id' | 'en'): string {
+  if (chapterNum === 1) return HANGUL_CH1_STEP_SUBS[stepIdx]?.[nl] ?? '';
+  if (chapterNum === 2) return HANGUL_CH2_STEP_SUBS[stepIdx]?.[nl] ?? '';
+  return '';
+}
+
+export type TrackLevel = {
+  idx: number;
+  cefr: string;
+  short: G;
+  label: G;
+  desc: G;
+  from: number;
+  to: number;
+};
+
+/** Momoring-style CEFR & Exam Level ladders across all 150 chapters per track. */
+export const TRACK_LEVELS: Record<Track, TrackLevel[]> = {
   general: [
-    { id: 'Level 1 · Hangul & Dasar (Bab 1–30)', en: 'Level 1 · Hangul & Starter (Ch. 1–30)' },
-    { id: 'Level 2 · Dasar Sehari-hari (Bab 31–60)', en: 'Level 2 · Everyday Basics (Ch. 31–60)' },
-    { id: 'Level 3 · Menengah (Bab 61–90)', en: 'Level 3 · Intermediate (Ch. 61–90)' },
-    { id: 'Level 4 · Menengah Atas (Bab 91–120)', en: 'Level 4 · Upper-Intermediate (Ch. 91–120)' },
-    { id: 'Level 5 · Mahir & Master (Bab 121–150)', en: 'Level 5 · Advanced & Master (Ch. 121–150)' },
+    { idx: 0, cefr: 'Pre-A1', short: { id: 'Starter', en: 'Starter' }, label: { id: 'Starter · Hangul & Dasar', en: 'Starter · Hangul & First Words' }, desc: { id: 'Huruf Hangul, bunyi & kata pertama', en: 'Hangul letters, sounds & first words' }, from: 1, to: 15 },
+    { idx: 1, cefr: 'A1', short: { id: 'Beginner', en: 'Beginner' }, label: { id: 'Beginner · Pemula', en: 'Beginner · Everyday Basics' }, desc: { id: 'Salam, kafe, belanja & kehidupan harian', en: 'Greetings, cafés, shopping & daily life' }, from: 16, to: 35 },
+    { idx: 2, cefr: 'A2', short: { id: 'Pre-Int', en: 'Pre-Intermediate' }, label: { id: 'Pre-Intermediate · Pra-Menengah', en: 'Pre-Intermediate · Daily & Travel' }, desc: { id: 'Transportasi, pengalaman, rencana & tanda', en: 'Transit, experiences, plans & signs' }, from: 36, to: 55 },
+    { idx: 3, cefr: 'B1', short: { id: 'Intermediate', en: 'Intermediate' }, label: { id: 'Intermediate · Menengah', en: 'Intermediate · Natural Talk' }, desc: { id: 'KakaoTalk, K-Drama, wisata & percakapan alami', en: 'KakaoTalk, K-Drama, travel & natural chat' }, from: 56, to: 80 },
+    { idx: 4, cefr: 'B2', short: { id: 'Upper-Int', en: 'Upper-Int' }, label: { id: 'Upper-Intermediate · Menengah Atas', en: 'Upper-Intermediate · Culture & News' }, desc: { id: 'Berita ringan, opini, idiom & budaya Korea', en: 'Light news, opinions, idioms & culture' }, from: 81, to: 105 },
+    { idx: 5, cefr: 'C1', short: { id: 'Advanced', en: 'Advanced' }, label: { id: 'Advanced · Mahir', en: 'Advanced · Media & Debates' }, desc: { id: 'Dialek, ulasan, diskusi & nuansa halus', en: 'Dialects, reviews, discussions & nuance' }, from: 106, to: 128 },
+    { idx: 6, cefr: 'C2', short: { id: 'Master', en: 'Master' }, label: { id: 'Master · Fasih Total', en: 'Master · Native Fluency' }, desc: { id: 'Esai, sejarah, humor, nunchi & ujian final', en: 'Essays, history, humor, nunchi & final' }, from: 129, to: 150 },
   ],
   topik: [
-    { id: 'TOPIK I · Tingkat 1 (Bab 1–30)', en: 'TOPIK I · Level 1 (Ch. 1–30)' },
-    { id: 'TOPIK I · Tingkat 2 (Bab 31–60)', en: 'TOPIK I · Level 2 (Ch. 31–60)' },
-    { id: 'TOPIK II · Tingkat 3 (Bab 61–90)', en: 'TOPIK II · Level 3 (Ch. 61–90)' },
-    { id: 'TOPIK II · Tingkat 4 (Bab 91–120)', en: 'TOPIK II · Level 4 (Ch. 91–120)' },
-    { id: 'TOPIK II · Tingkat 5–6 (Bab 121–150)', en: 'TOPIK II · Level 5–6 (Ch. 121–150)' },
+    { idx: 0, cefr: 'A1', short: { id: 'TOPIK Lv.1', en: 'TOPIK Lv.1' }, label: { id: 'TOPIK I · Level 1 (Beginner)', en: 'TOPIK I · Level 1 (Beginner)' }, desc: { id: 'Hangul, kosakata inti & pola dasar TOPIK I', en: 'Hangul, core vocab & TOPIK I basics' }, from: 1, to: 20 },
+    { idx: 1, cefr: 'A2', short: { id: 'TOPIK Lv.2', en: 'TOPIK Lv.2' }, label: { id: 'TOPIK I · Level 2 (Pre-Int)', en: 'TOPIK I · Level 2 (Pre-Int)' }, desc: { id: 'Baca & dengar harian, pengumuman & jadwal', en: 'Everyday reading, listening & notices' }, from: 21, to: 50 },
+    { idx: 2, cefr: 'B1', short: { id: 'TOPIK Lv.3', en: 'TOPIK Lv.3' }, label: { id: 'TOPIK II · Level 3 (Intermediate)', en: 'TOPIK II · Level 3 (Intermediate)' }, desc: { id: 'Tata bahasa menengah, kutipan & pasif/kausatif', en: 'Intermediate grammar, quotes & passive' }, from: 51, to: 80 },
+    { idx: 3, cefr: 'B2', short: { id: 'TOPIK Lv.4', en: 'TOPIK Lv.4' }, label: { id: 'TOPIK II · Level 4 (Upper-Int)', en: 'TOPIK II · Level 4 (Upper-Int)' }, desc: { id: 'Menulis Q51–53, analisis grafik & berita', en: 'Writing Q51–53, chart analysis & news' }, from: 81, to: 105 },
+    { idx: 4, cefr: 'C1', short: { id: 'TOPIK Lv.5', en: 'TOPIK Lv.5' }, label: { id: 'TOPIK II · Level 5 (Advanced)', en: 'TOPIK II · Level 5 (Advanced)' }, desc: { id: 'Esai Q54, argumen, sosial & ekonomi', en: 'Writing Q54 essays, society & economy' }, from: 106, to: 128 },
+    { idx: 5, cefr: 'C2', short: { id: 'TOPIK Lv.6', en: 'TOPIK Lv.6' }, label: { id: 'TOPIK II · Level 6 (Master)', en: 'TOPIK II · Level 6 (Master)' }, desc: { id: 'Sajaseongeo, debat, teks akademis & final', en: 'Idioms, debates, academic texts & final' }, from: 129, to: 150 },
   ],
   eps: [
-    { id: 'EPS Dasar · Hangul & Kehidupan (Bab 1–30)', en: 'EPS Starter · Hangul & Daily Life (Ch. 1–30)' },
-    { id: 'EPS Kerja · Alat & Instruksi (Bab 31–60)', en: 'EPS Work · Tools & Instructions (Ch. 31–60)' },
-    { id: 'EPS K3 · Keselamatan & Pabrik (Bab 61–90)', en: 'EPS Safety · Factory & K3 (Ch. 61–90)' },
-    { id: 'EPS Hukum · Gaji, Asuransi & Visa (Bab 91–120)', en: 'EPS Law · Pay, Insurance & Visa (Ch. 91–120)' },
-    { id: 'EPS Master · E-7-4 & Ujian Final (Bab 121–150)', en: 'EPS Master · E-7-4 & Final Exam (Ch. 121–150)' },
+    { idx: 0, cefr: 'Pre-A1', short: { id: 'Starter', en: 'Starter' }, label: { id: 'EPS Starter · Hangul & Tempat Kerja', en: 'EPS Starter · Hangul & Workplace' }, desc: { id: 'Hangul, ruangan pabrik & salam kerja', en: 'Hangul, factory rooms & work greetings' }, from: 1, to: 20 },
+    { idx: 1, cefr: 'A1', short: { id: 'Beginner', en: 'Beginner' }, label: { id: 'EPS Beginner · Alat & Instruksi', en: 'EPS Beginner · Tools & Instructions' }, desc: { id: 'Alat kerja, mesin, APD & transportasi', en: 'Tools, machines, PPE & transport' }, from: 21, to: 50 },
+    { idx: 2, cefr: 'A2', short: { id: 'Pre-Int · K3', en: 'Pre-Int · Safety' }, label: { id: 'EPS Pre-Int · Industri & K3', en: 'EPS Pre-Int · Industry & Safety' }, desc: { id: 'Las, gudang, konstruksi, rambu & darurat 119', en: 'Welding, warehouse, construction & 119' }, from: 51, to: 80 },
+    { idx: 3, cefr: 'B1', short: { id: 'Intermediate', en: 'Intermediate' }, label: { id: 'EPS Intermediate · Hukum & Gaji', en: 'EPS Intermediate · Law & Pay' }, desc: { id: 'Kontrak, slip gaji, 4 asuransi & visa', en: 'Contracts, payslips, 4 insurances & visa' }, from: 81, to: 105 },
+    { idx: 4, cefr: 'B2', short: { id: 'Upper-Int', en: 'Upper-Int' }, label: { id: 'EPS Upper-Int · Etika & Tim', en: 'EPS Upper-Int · Team & Manners' }, desc: { id: 'Laporan kerja, hoesik, konflik & instruksi tim', en: 'Work logs, hoesik, teamwork & briefings' }, from: 106, to: 128 },
+    { idx: 5, cefr: 'C1', short: { id: 'Master · E-7-4', en: 'Master · E-7-4' }, label: { id: 'EPS Master · Visa E-7-4 & Final', en: 'EPS Master · E-7-4 & Final Exam' }, desc: { id: 'Wawancara E-7-4, latihan ujian & kelulusan', en: 'E-7-4 interview, exam drills & final' }, from: 129, to: 150 },
   ],
 };
 
-export const bandOfChapter = (ch: number) => Math.min(4, Math.floor((Math.max(1, ch) - 1) / 30));
+export function levelOfChapter(track: Track, ch: number): TrackLevel {
+  const list = TRACK_LEVELS[track];
+  const n = Math.max(1, Math.min(TOTAL_CHAPTERS, Math.floor(ch)));
+  return list.find((lv) => n >= lv.from && n <= lv.to) ?? list[0];
+}
 
-type ThemeSeed = { hook: string; id: string; en: string };
-
-const GENERAL_SEEDS: ThemeSeed[] = [
-  { hook: '한글, 첫 글자를 만나요!', id: 'Hangul 1: Vokal & Konsonan Dasar', en: 'Hangul 1: Basic Vowels & Consonants' },
-  { hook: '받침이 숨어 있어요!', id: 'Hangul 2: Konsonan Ganda & Batchim', en: 'Hangul 2: Double Consonants & Batchim' },
-  { hook: '안녕하세요! 처음 뵙겠습니다', id: 'Salam & Perkenalan Diri', en: 'Greetings & Self-Introduction' },
-  { hook: '아이스 아메리카노 한 잔 주세요', id: 'Memesan di Kafe Korea', en: 'Ordering at a Korean Café' },
-  { hook: '이거 얼마예요?', id: 'Belanja & Angka Korea', en: 'Shopping & Korean Numbers' },
-  { hook: '지금 몇 시예요?', id: 'Waktu, Tanggal & Jadwal', en: 'Time, Dates & Schedules' },
-  { hook: '김치찌개 정말 맛있어요!', id: 'Restoran & Rasa Makanan', en: 'Restaurants & Describing Taste' },
-  { hook: '지하철역이 어디예요?', id: 'Tanya Jalan & Transportasi', en: 'Directions & Public Transit' },
-  { hook: '우리 가족을 소개할게요', id: 'Keluarga & Bahasa Hormat', en: 'Family & Polite Speech' },
-  { hook: '주말에 뭐 할 거예요?', id: 'Hobi & Rencana Akhir Pekan', en: 'Hobbies & Weekend Plans' },
-  { hook: '오늘 날씨가 정말 좋아요', id: 'Cuaca & Empat Musim', en: 'Weather & Four Seasons' },
-  { hook: '어디가 아프세요?', id: 'Klinik, Apotek & Kesehatan', en: 'Clinic, Pharmacy & Health' },
-  { hook: '택배가 도착했어요!', id: 'Belanja Online & Paket', en: 'Online Shopping & Delivery' },
-  { hook: '카톡으로 연락할게요!', id: 'Chat KakaoTalk & Janji Temu', en: 'KakaoTalk & Making Plans' },
-  { hook: '부산이랑 제주도에 가고 싶어요', id: 'Wisata Seoul, Busan & Jeju', en: 'Travelling Seoul, Busan & Jeju' },
-  { hook: '한국 드라마 좋아해요?', id: 'K-Drama, K-Pop & Budaya', en: 'K-Drama, K-Pop & Culture' },
-  { hook: '비가 올 것 같아요', id: 'Menduga & Berharap', en: 'Guessing & Wishing' },
-  { hook: '친구가 내일 온다고 해요', id: 'Kalimat Tidak Langsung', en: 'Reported Speech in Daily Talk' },
-  { hook: '반말과 존댓말의 차이', id: 'Bahasa Sopan vs Banmal', en: 'Polite Speech vs Casual Banmal' },
-  { hook: '전통시장 길거리 음식', id: 'Pasar Tradisional & Jajanan', en: 'Traditional Markets & Street Food' },
-  { hook: '손이 크다 · 발이 넓다', id: 'Idiom & Peribahasa Populer', en: 'Popular Idioms & Proverbs' },
-  { hook: '요즘 유행하는 신조어', id: 'Slang & Tren Anak Muda', en: 'Modern Korean Slang & Trends' },
-  { hook: '한국에서 집 구하기', id: 'Sewa Rumah & Kehidupan di Korea', en: 'Renting & Living in Korea' },
-  { hook: '내 생각을 부드럽게 말하기', id: 'Diskusi & Memberi Pendapat', en: 'Discussions & Expressing Opinions' },
-  { hook: '한국어 마스터 총정리!', id: 'Ulasan Master & Percakapan Alami', en: 'Master Review & Natural Fluency' },
-];
-
-const TOPIK_SEEDS: ThemeSeed[] = [
-  { hook: '토픽 한글과 기초 어휘', id: 'TOPIK I: Hangul & Kosakata Dasar', en: 'TOPIK I: Hangul & Core Vocabulary' },
-  { hook: '받침 발음과 연음 규칙', id: 'TOPIK I: Batchim & Aturan Pelafalan', en: 'TOPIK I: Batchim & Liaison Rules' },
-  { hook: '은/는 · 이/가 핵심 조사', id: 'Partikel Dasar 은/는 & 이/가', en: 'Core Particles 은/는 & 이/가' },
-  { hook: '장소와 동작: 에 / 에서', id: 'Lokasi & Aktivitas: 에 vs 에서', en: 'Place & Action: 에 vs 에서' },
-  { hook: '과거와 미래 시제 정리', id: 'Bentuk Lampau & Akan Datang', en: 'Past & Future Tense Mastery' },
-  { hook: '이유 표현: -아/어서 · -기 때문에', id: 'Menyatakan Alasan: -아/어서', en: 'Expressing Reasons: -아/어서' },
-  { hook: '가능과 희망: -(으)ㄹ 수 있다', id: 'Kemampuan & Keinginan', en: 'Ability & Wishes' },
-  { hook: '조건과 의무: -(으)면 · -아야 되다', id: 'Syarat & Kewajiban', en: 'Conditions & Obligations' },
-  { hook: '허락과 금지: -아/어도 되다', id: 'Izin & Larangan di Tempat Umum', en: 'Permission & Prohibitions' },
-  { hook: '토픽 I 안내문·광고 읽기', id: 'Membaca Pengumuman & Iklan', en: 'Reading Notices & Ads' },
-  { hook: '토픽 I 듣기 핵심 대화', id: 'Menyimak Dialog TOPIK I', en: 'TOPIK I Listening Dialogues' },
-  { hook: '경험과 변화: -(으)ㄴ 적이 있다', id: 'Pengalaman & Perubahan', en: 'Experience & Change' },
-  { hook: '간접화법 완벽 정복', id: 'Kutipan Tidak Langsung (-다고)', en: 'Indirect Speech (-다고/-냐고)' },
-  { hook: '추측과 후회: -(으)ㄹ 걸 그랬다', id: 'Dugaan & Penyesalan', en: 'Speculation & Regret' },
-  { hook: '피동과 사동 핵심 동사', id: 'Bentuk Pasif & Kausatif', en: 'Passive & Causative Forms' },
-  { hook: '대조와 양보: -는 반면에', id: 'Kontras & Konsesi (TOPIK II)', en: 'Contrast & Concession (TOPIK II)' },
-  { hook: '원인과 결과: -는 바람에 · 탓에', id: 'Sebab-Akibat Tingkat Lanjut', en: 'Advanced Cause & Effect' },
-  { hook: '토픽 II 그래프·도표 분석', id: 'Menulis Q53: Analisis Grafik', en: 'Writing Q53: Chart Analysis' },
-  { hook: '사회·환경·경제 시사 어휘', id: 'Kosakata Berita, Sosial & Ekonomi', en: 'News, Social & Economy Vocab' },
-  { hook: '쓰기 51·52번 실전 패턴', id: 'Menulis Q51–52: Teks Praktis', en: 'Writing Q51–52: Practical Texts' },
-  { hook: '쓰기 54번 논술 에세이 구조', id: 'Menulis Q54: Struktur Esai', en: 'Writing Q54: Essay Structure' },
-  { hook: '듣기 21~50번 강연·토론', id: 'Menyimak Berita, Ceramah & Debat', en: 'Listening: News, Lectures & Debate' },
-  { hook: '읽기 중심 생각과 태도 파악', id: 'Membaca Ide Pokok & Sikap Penulis', en: 'Reading Main Idea & Tone' },
-  { hook: '관용어와 사자성어 핵심', id: 'Idiom & Ungkapan Sino-Korea', en: 'Idioms & Sino-Korean Expressions' },
-  { hook: '토픽 II 고득점 최종 점검', id: 'Simulasi Akhir TOPIK I → II', en: 'Final TOPIK I → II Mastery' },
-];
-
-const EPS_SEEDS: ThemeSeed[] = [
-  { hook: 'EPS 한글 자음·모음 첫걸음', id: 'EPS Hangul 1: Vokal & Konsonan', en: 'EPS Hangul 1: Vowels & Consonants' },
-  { hook: 'EPS 받침과 작업장 첫 단어', id: 'EPS Hangul 2: Batchim & Kata Kerja', en: 'EPS Hangul 2: Batchim & First Words' },
-  { hook: '첫 출근! 직장 호칭과 인사', id: 'Hari Pertama Kerja & Salam', en: 'First Day at Work & Greetings' },
-  { hook: '기숙사 생활과 규칙 지키기', id: 'Aturan Asrama & Kehidupan Harian', en: 'Dormitory Life & Rules' },
-  { hook: '수공구와 전동 공구 이름', id: 'Perkakas Tangan & Alat Listrik', en: 'Hand Tools & Power Tools' },
-  { hook: '기본 작업 지시 이해하기', id: 'Memahami Instruksi Kerja', en: 'Understanding Work Instructions' },
-  { hook: '안전모를 꼭 써야 돼요!', id: 'Alat Pelindung Diri (APD / K3)', en: 'Protective Gear & PPE Rules' },
-  { hook: '위험! 안전 표지판 읽기', id: 'Membaca Rambu Keselamatan Kerja', en: 'Reading Workplace Safety Signs' },
-  { hook: '정리정돈과 작업장 청결', id: 'Kerapian & Kebersihan Pabrik', en: 'Tidiness & Factory Cleanliness' },
-  { hook: '기계 고장 신고와 수리 요청', id: 'Melaporkan Mesin Rusak', en: 'Reporting Machine Breakdowns' },
-  { hook: '제조업: 자재 가공과 검수', id: 'Manufaktur: Bahan & Inspeksi', en: 'Manufacturing: Materials & QC' },
-  { hook: '건설업: 현장 안전과 장비', id: 'Konstruksi: Keamanan Lapangan', en: 'Construction: Site Safety' },
-  { hook: '물류·창고: 적재와 출하', id: 'Logistik, Gudang & Pengiriman', en: 'Logistics, Warehouse & Shipping' },
-  { hook: '농업·축산업·어업 작업', id: 'Pertanian, Peternakan & Perikanan', en: 'Agriculture, Livestock & Fishery' },
-  { hook: '출퇴근·야근·교대 근무', id: 'Jam Kerja, Lembur & Shift', en: 'Commuting, Overtime & Shifts' },
-  { hook: '월급 명세서와 수당 계산', id: 'Slip Gaji, Tunjangan & Pesangon', en: 'Pay Stubs, Allowances & Severance' },
-  { hook: '근로계약서와 근로기준법', id: 'Kontrak Kerja & Hukum Tenaga Kerja', en: 'Employment Contracts & Labor Law' },
-  { hook: '휴가·병가·조퇴 신청하기', id: 'Mengajukan Cuti & Izin Sakit', en: 'Requesting Leave & Sick Days' },
-  { hook: '산업재해 예방과 119 신고', id: 'Pencegahan Kecelakaan & Darurat 119', en: 'Accident Prevention & 119 Emergency' },
-  { hook: '4대 보험과 산재보험 안내', id: 'Asuransi Sosial & Kecelakaan Kerja', en: '4 Major Insurances & Injury Coverage' },
-  { hook: '은행 송금·우체국·병원 이용', id: 'Transfer Bank, Pos & Rumah Sakit', en: 'Remittance, Post Office & Clinics' },
-  { hook: '체류 기간 연장과 외국인등록', id: 'Perpanjangan Visa & Imigrasi', en: 'Visa Extension & Immigration' },
-  { hook: '직장 예절·회식·갈등 해결', id: 'Etika Kerja, Hoesik & Solusi Konflik', en: 'Workplace Manners, Hoesik & Conflict' },
-  { hook: 'E-7-4 비자 면접 실전 대화', id: 'Wawancara Visa E-7-4 & Presentasi', en: 'E-7-4 Visa Interview Practice' },
-  { hook: 'EPS-TOPIK 합격 최종 총정리', id: 'Persiapan Final Kelulusan EPS-TOPIK', en: 'Final EPS-TOPIK Exam Mastery' },
-];
-
-const GRAMMAR_BANK: GrammarPoint[] = [
-  {
-    pattern: '은/는 · 이/가',
-    title: { id: 'Partikel Topik & Subjek', en: 'Topic & Subject Particles' },
-    desc: { id: 'Gunakan 은/이 setelah konsonan akhir (batchim), dan 는/가 setelah vokal.', en: 'Use 은/이 after a final consonant (batchim), and 는/가 after a vowel.' },
-    example: { ko: '저는 한국어를 공부해요.', rom: 'jeo-neun han-gu-geo-reul gong-bu-hae-yo.', m: { id: 'Saya belajar bahasa Korea.', en: 'I study Korean.' } },
-  },
-  {
-    pattern: '-아/어요',
-    title: { id: 'Akhiran Sopan Sehari-hari', en: 'Polite Present Ending' },
-    desc: { id: 'Akhiran paling umum dalam percakapan sopan sehari-hari di Korea.', en: 'The standard polite sentence ending used in everyday Korean conversation.' },
-    example: { ko: '커피가 정말 맛있어요.', rom: 'keo-pi-ga jeong-mal ma-si-sseo-yo.', m: { id: 'Kopinya enak sekali.', en: 'The coffee is really delicious.' } },
-  },
-  {
-    pattern: '-(으)세요',
-    title: { id: 'Permintaan Sopan & Hormat', en: 'Polite Request / Honorific' },
-    desc: { id: 'Dipakai saat meminta dengan sopan atau menghormati lawan bicara.', en: 'Used for polite requests or showing respect to the listener.' },
-    example: { ko: '여기 잠깐 앉으세요.', rom: 'yeo-gi jam-kkan an-jeu-se-yo.', m: { id: 'Silakan duduk sebentar di sini.', en: 'Please sit here for a moment.' } },
-  },
-  {
-    pattern: '-고 싶어요',
-    title: { id: 'Ingin Melakukan Sesuatu', en: 'Want to Do Something' },
-    desc: { id: 'Tempelkan -고 싶어요 langsung pada akar kata kerja untuk menyatakan keinginan.', en: 'Attach -고 싶어요 directly to a verb stem to express desire.' },
-    example: { ko: '주말에 한국 영화를 보고 싶어요.', rom: 'ju-ma-re han-guk yeong-hwa-reul bo-go si-peo-yo.', m: { id: 'Akhir pekan saya ingin menonton film Korea.', en: 'I want to watch a Korean movie this weekend.' } },
-  },
-  {
-    pattern: '-(으)ㄹ 수 있어요',
-    title: { id: 'Bisa / Mampu', en: 'Can / Be Able To' },
-    desc: { id: 'Menyatakan kemampuan atau kemungkinan. Bentuk negatifnya: -(으)ㄹ 수 없어요.', en: 'Expresses ability or possibility. Negative form: -(으)ㄹ 수 없어요.' },
-    example: { ko: '이제 한글을 읽을 수 있어요!', rom: 'i-je han-geu-reul il-geul su i-sseo-yo!', m: { id: 'Sekarang saya bisa membaca Hangul!', en: 'Now I can read Hangul!' } },
-  },
-  {
-    pattern: '-아/어야 돼요',
-    title: { id: 'Harus / Wajib', en: 'Must / Have To' },
-    desc: { id: 'Menyatakan kewajiban atau aturan yang perlu dipatuhi.', en: 'Expresses obligation or necessary rules to follow.' },
-    example: { ko: '작업할 때 안전모를 꼭 써야 돼요.', rom: 'ja-geo-pal ttae an-jeon-mo-reul kkok sseo-ya dwae-yo.', m: { id: 'Saat bekerja harus memakai helm keselamatan.', en: 'You must wear a safety helmet while working.' } },
-  },
-  {
-    pattern: '-(으)면 안 돼요',
-    title: { id: 'Larangan (Tidak Boleh)', en: 'Prohibition (Must Not)' },
-    desc: { id: 'Dipakai untuk melarang tindakan demi keselamatan atau etika.', en: 'Used to state rules or prohibit actions.' },
-    example: { ko: '여기에서 담배를 피우면 안 돼요.', rom: 'yeo-gi-e-seo dam-bae-reul pi-u-myeon an dwae-yo.', m: { id: 'Tidak boleh merokok di sini.', en: 'You must not smoke here.' } },
-  },
-  {
-    pattern: '-기 때문에',
-    title: { id: 'Karena (Alasan Jelas)', en: 'Because (Clear Reason)' },
-    desc: { id: 'Menghubungkan sebab dan akibat secara jelas dalam tulisan maupun lisan.', en: 'Clearly connects cause and effect in both spoken and written Korean.' },
-    example: { ko: '비가 오기 때문에 우산을 챙겼어요.', rom: 'bi-ga o-gi ttae-mu-ne u-sa-neul chaeng-gyeo-sseo-yo.', m: { id: 'Karena hujan, saya membawa payung.', en: 'Because it is raining, I brought an umbrella.' } },
-  },
-  {
-    pattern: '-(으)ㄴ 것 같아요',
-    title: { id: 'Sepertinya / Kelihatannya', en: 'It Seems / I Think' },
-    desc: { id: 'Digunakan untuk menebak atau menyampaikan pendapat secara halus.', en: 'Used for soft guesses or polite opinions.' },
-    example: { ko: '오늘 길이 좀 막힐 것 같아요.', rom: 'o-neul gi-ri jom ma-kil geot ga-ta-yo.', m: { id: 'Sepertinya jalan hari ini agak macet.', en: 'It looks like traffic will be heavy today.' } },
-  },
-  {
-    pattern: '-다고 해요',
-    title: { id: 'Katanya (Kutipan Tidak Langsung)', en: 'Reported Speech (They Say)' },
-    desc: { id: 'Menyampaikan kembali perkataan orang lain dalam bentuk sopan.', en: 'Relays what someone else said in polite speech.' },
-    example: { ko: '내일은 날씨가 맑다고 해요.', rom: 'nae-i-reun nal-ssi-ga mak-tta-go hae-yo.', m: { id: 'Katanya besok cuacanya cerah.', en: 'They say the weather will be clear tomorrow.' } },
-  },
-];
-
-const TRACK_SEEDS: Record<Track, ThemeSeed[]> = {
-  general: GENERAL_SEEDS,
-  topik: TOPIK_SEEDS,
-  eps: EPS_SEEDS,
+export const BAND_LABELS: Record<Track, G[]> = {
+  general: TRACK_LEVELS.general.map((lv) => lv.label),
+  topik: TRACK_LEVELS.topik.map((lv) => lv.label),
+  eps: TRACK_LEVELS.eps.map((lv) => lv.label),
 };
 
-const TRACK_OFFSET: Record<Track, number> = { general: 0, topik: 270, eps: 540 };
+export const bandOfChapter = (ch: number, track: Track = 'general') => levelOfChapter(track, ch).idx;
 
-/** Deterministic, instant O(1) chapter generator covering all 150 chapters for General, TOPIK, and EPS-TOPIK. */
+function buildMap(base: CompactChapter[], upper: CompactChapter[]): Map<number, CompactChapter> {
+  const m = new Map<number, CompactChapter>();
+  for (const c of base) m.set(c.n, c);
+  for (const c of upper) m.set(c.n, c);
+  return m;
+}
+
+const CURATED_MAPS: Record<Track, Map<number, CompactChapter>> = {
+  general: buildMap(importedData.general as unknown as CompactChapter[], generalUpper as unknown as CompactChapter[]),
+  topik: buildMap(importedData.topik as unknown as CompactChapter[], topikUpper as unknown as CompactChapter[]),
+  eps: buildMap(importedData.eps as unknown as CompactChapter[], epsUpper as unknown as CompactChapter[]),
+};
+
+function hydrateChapter(track: Track, raw: CompactChapter): Chapter {
+  const words: Word[] = raw.words.map(([ko, id, en, posId, posEn], idx) => ({
+    id: `${track}_c${raw.n}_w${idx}`,
+    ko,
+    rom: romanizeKorean(ko),
+    m: { id, en },
+    pos: { id: posId || 'kosakata', en: posEn || 'vocab' },
+  }));
+
+  const dialogue = raw.dlg.map(([who, ko, id, en]) => ({
+    who: who === 'p' ? ('panda' as const) : ('tiger' as const),
+    name: who === 'p' ? '팬더 (Panda)' : '호랑이 (Tiger)',
+    ko,
+    rom: romanizeKorean(ko),
+    m: { id, en },
+    voice: who === 'p' ? ('f1' as const) : ('m1' as const),
+  }));
+
+  const [qId, qEn, dqAns, dq1, dq2, dq3] = raw.dq;
+  const [fSent, fId, fEn, fAns, fd1, fd2, fd3] = raw.fill;
+  const [gPat, gTid, gTen, gDid, gDen, gExKo, gExId, gExEn] = raw.gram;
+
+  return {
+    num: raw.n,
+    track,
+    band: bandOfChapter(raw.n, track),
+    hook: raw.hook,
+    title: { id: raw.title[0], en: raw.title[1] },
+    words,
+    dialogue,
+    dialogueQ: {
+      q: { id: qId, en: qEn },
+      answer: dqAns,
+      distractors: [dq1, dq2, dq3],
+    },
+    builds: raw.builds.map(([pId, pEn, answer, extras]) => ({
+      prompt: { id: pId, en: pEn },
+      answer,
+      extras,
+      rom: romanizeKorean(answer.join(' ')),
+    })),
+    fill: {
+      sentence: fSent,
+      m: { id: fId, en: fEn },
+      answer: fAns,
+      distractors: [fd1, fd2, fd3],
+    },
+    speaks: raw.speaks.map(([ko, id, en]) => ({
+      ko,
+      rom: romanizeKorean(ko),
+      m: { id, en },
+    })),
+    grammar: {
+      pattern: gPat,
+      title: { id: gTid, en: gTen },
+      desc: { id: gDid, en: gDen },
+      example: { ko: gExKo, rom: romanizeKorean(gExKo), m: { id: gExId, en: gExEn } },
+    },
+  };
+}
+
+/** Chapters 1 & 2 metadata (their 6 interactive lesson nodes are played by HangulChapterPlayer via hangulCurriculum.ts). */
+function buildHangulMetaChapter(track: Track, chNum: 1 | 2): Chapter {
+  if (chNum === 1) {
+    const words: Word[] = [
+      { id: `${track}_c1_w0`, ko: '아이', rom: 'a-i', m: { id: 'anak', en: 'child' }, pos: { id: 'kata benda', en: 'noun' } },
+      { id: `${track}_c1_w1`, ko: '오이', rom: 'o-i', m: { id: 'timun', en: 'cucumber' }, pos: { id: 'kata benda', en: 'noun' } },
+      { id: `${track}_c1_w2`, ko: '우유', rom: 'u-yu', m: { id: 'susu', en: 'milk' }, pos: { id: 'kata benda', en: 'noun' } },
+      { id: `${track}_c1_w3`, ko: '고기', rom: 'go-gi', m: { id: 'daging', en: 'meat' }, pos: { id: 'kata benda', en: 'noun' } },
+      { id: `${track}_c1_w4`, ko: '나무', rom: 'na-mu', m: { id: 'pohon', en: 'tree' }, pos: { id: 'kata benda', en: 'noun' } },
+      { id: `${track}_c1_w5`, ko: '바다', rom: 'ba-da', m: { id: 'laut', en: 'sea' }, pos: { id: 'kata benda', en: 'noun' } },
+    ];
+    return {
+      num: 1,
+      track,
+      band: 0,
+      hook: track === 'eps' ? 'EPS 한글 자음·모음 첫걸음' : track === 'topik' ? '토픽 한글 첫 글자' : '한글, 첫 글자를 만나요!',
+      title: { id: 'Hangul 1: Vokal & Konsonan Dasar', en: 'Hangul 1: Basic Vowels & Consonants' },
+      words,
+      dialogue: [
+        { who: 'panda', name: '팬더 (Panda)', ko: '아, 어, 오, 우, 으, 이!', rom: 'a, eo, o, u, eu, i!', m: { id: 'Vokal dasar Hangul!', en: 'Basic Hangul vowels!' }, voice: 'f1' },
+        { who: 'tiger', name: '호랑이 (Tiger)', ko: '아이, 오이, 우유!', rom: 'a-i, o-i, u-yu!', m: { id: 'Anak, timun, susu!', en: 'Child, cucumber, milk!' }, voice: 'm1' },
+      ],
+      dialogueQ: {
+        q: { id: 'Apa arti "우유"?', en: 'What does "우유" mean?' },
+        answer: 'susu / milk',
+        distractors: ['timun / cucumber', 'pohon / tree', 'laut / sea'],
+      },
+      builds: [
+        { prompt: { id: 'susu', en: 'milk' }, answer: ['우', '유'], extras: ['아', '이'], rom: 'u-yu' },
+        { prompt: { id: 'laut', en: 'sea' }, answer: ['바', '다'], extras: ['나', '무'], rom: 'ba-da' },
+      ],
+      fill: { sentence: '아침에 ___를 마셔요.', m: { id: 'Pagi hari minum susu.', en: 'I drink milk in the morning.' }, answer: '우유', distractors: ['오이', '나무', '바다'] },
+      speaks: [
+        { ko: '아이, 오이, 우유', rom: 'a-i, o-i, u-yu', m: { id: 'anak, timun, susu', en: 'child, cucumber, milk' } },
+        { ko: '고기, 나무, 바다', rom: 'go-gi, na-mu, ba-da', m: { id: 'daging, pohon, laut', en: 'meat, tree, sea' } },
+      ],
+      grammar: {
+        pattern: '자음 + 모음 (C + V)',
+        title: { id: 'Membentuk Suku Kata Hangul', en: 'Building Hangul Syllables' },
+        desc: { id: 'Setiap suku kata Hangul dibentuk dari konsonan awal + vokal (contoh: ㄱ + ㅏ = 가, ㅇ + ㅏ = 아).', en: 'Every Hangul block combines an initial consonant + vowel (e.g. ㄱ + ㅏ = 가, silent ㅇ + ㅏ = 아).' },
+        example: { ko: '가 · 나 · 다 · 라', rom: 'ga · na · da · ra', m: { id: 'Suku kata dasar', en: 'Basic syllables' } },
+      },
+    };
+  }
+
+  const words: Word[] = [
+    { id: `${track}_c2_w0`, ko: '빵', rom: 'ppang', m: { id: 'roti', en: 'bread' }, pos: { id: 'kata benda', en: 'noun' } },
+    { id: `${track}_c2_w1`, ko: '토끼', rom: 'to-kki', m: { id: 'kelinci', en: 'rabbit' }, pos: { id: 'kata benda', en: 'noun' } },
+    { id: `${track}_c2_w2`, ko: '사과', rom: 'sa-gwa', m: { id: 'apel', en: 'apple' }, pos: { id: 'kata benda', en: 'noun' } },
+    { id: `${track}_c2_w3`, ko: '물', rom: 'mul', m: { id: 'air', en: 'water' }, pos: { id: 'kata benda', en: 'noun' } },
+    { id: `${track}_c2_w4`, ko: '책', rom: 'chaek', m: { id: 'buku', en: 'book' }, pos: { id: 'kata benda', en: 'noun' } },
+    { id: `${track}_c2_w5`, ko: '출구', rom: 'chul-gu', m: { id: 'pintu keluar', en: 'exit' }, pos: { id: 'kata benda', en: 'noun' } },
+  ];
+  return {
+    num: 2,
+    track,
+    band: 0,
+    hook: track === 'eps' ? 'EPS 받침과 작업장 첫 단어' : track === 'topik' ? '받침 발음과 연음 규칙' : '받침이 숨어 있어요!',
+    title: { id: 'Hangul 2: Konsonan Ganda, Vokal Gabung & Batchim', en: 'Hangul 2: Double Consonants, Combined Vowels & Batchim' },
+    words,
+    dialogue: [
+      { who: 'panda', name: '팬더 (Panda)', ko: '빵, 사과, 물, 책!', rom: 'ppang, sa-gwa, mul, chaek!', m: { id: 'Roti, apel, air, buku!', en: 'Bread, apple, water, book!' }, voice: 'f1' },
+      { who: 'tiger', name: '호랑이 (Tiger)', ko: '입구, 출구, 비상구!', rom: 'ip-gu, chul-gu, bi-sang-gu!', m: { id: 'Masuk, keluar, pintu darurat!', en: 'Entrance, exit, emergency exit!' }, voice: 'm1' },
+    ],
+    dialogueQ: {
+      q: { id: 'Apa arti "출구"?', en: 'What does "출구" mean?' },
+      answer: 'pintu keluar / exit',
+      distractors: ['roti / bread', 'buku / book', 'apel / apple'],
+    },
+    builds: [
+      { prompt: { id: 'apel', en: 'apple' }, answer: ['사', '과'], extras: ['토', '끼'], rom: 'sa-gwa' },
+      { prompt: { id: 'pintu keluar', en: 'exit' }, answer: ['출', '구'], extras: ['입', '빵'], rom: 'chul-gu' },
+    ],
+    fill: { sentence: '저기 ___로 나가세요.', m: { id: 'Keluarlah lewat pintu keluar di sana.', en: 'Go out through that exit.' }, answer: '출구', distractors: ['사과', '토끼', '책'] },
+    speaks: [
+      { ko: '빵, 사과, 토끼', rom: 'ppang, sa-gwa, to-kki', m: { id: 'roti, apel, kelinci', en: 'bread, apple, rabbit' } },
+      { ko: '물, 책, 출구', rom: 'mul, chaek, chul-gu', m: { id: 'air, buku, pintu keluar', en: 'water, book, exit' } },
+    ],
+    grammar: {
+      pattern: '받침 (7 대표음: ㄱ ㄴ ㄷ ㄹ ㅁ ㅂ ㅇ)',
+      title: { id: 'Aturan 7 Bunyi Akhir Batchim', en: 'The 7 Final Consonant Sounds' },
+      desc: { id: 'Semua konsonan akhir (batchim) hanya berbunyi salah satu dari 7 bunyi akhir: ㄱ, ㄴ, ㄷ, ㄹ, ㅁ, ㅂ, ㅇ.', en: 'All final consonants (batchim) resolve to just 7 clean ending sounds: ㄱ, ㄴ, ㄷ, ㄹ, ㅁ, ㅂ, ㅇ.' },
+      example: { ko: '책 · 물 · 빵 · 꽃[꼳]', rom: 'chaek · mul · ppang · kkot', m: { id: 'Contoh kata ber-batchim', en: 'Examples with batchim' } },
+    },
+  };
+}
+
+/** Gentle Chapter 3 ported verbatim from jalankorea-app (life-3.ts, topik-3.ts, eps-3.ts) right after Hangul Ch.1-2. */
+function buildGentleChapter3(track: Track): Chapter {
+  if (track === 'general') {
+    const words: Word[] = [
+      { id: 'general_c3_w0', ko: '커피', rom: 'keo-pi', m: { id: 'kopi', en: 'coffee' }, pos: { id: 'kata benda', en: 'noun' } },
+      { id: 'general_c3_w1', ko: '물', rom: 'mul', m: { id: 'air', en: 'water' }, pos: { id: 'kata benda', en: 'noun' } },
+      { id: 'general_c3_w2', ko: '주스', rom: 'ju-seu', m: { id: 'jus', en: 'juice' }, pos: { id: 'kata benda', en: 'noun' } },
+      { id: 'general_c3_w3', ko: '케이크', rom: 'ke-i-keu', m: { id: 'kue', en: 'cake' }, pos: { id: 'kata benda', en: 'noun' } },
+      { id: 'general_c3_w4', ko: '빵', rom: 'ppang', m: { id: 'roti', en: 'bread' }, pos: { id: 'kata benda', en: 'noun' } },
+      { id: 'general_c3_w5', ko: '주세요', rom: 'ju-se-yo', m: { id: 'tolong beri saya…', en: 'please give me…' }, pos: { id: 'ungkapan', en: 'phrase' } },
+    ];
+    return {
+      num: 3, track, band: 0, hook: '카페에서 만나요!',
+      title: { id: 'Memesan di Kafe · N 주세요', en: 'Ordering at a Café · N 주세요' },
+      words,
+      dialogue: [
+        { who: 'panda', name: '팬더 (Panda)', ko: '어서 오세요!', rom: 'eo-seo o-se-yo!', m: { id: 'Selamat datang!', en: 'Welcome!' }, voice: 'f1' },
+        { who: 'tiger', name: '호랑이 (Tiger)', ko: '차가운 커피 하나 주세요.', rom: 'cha-ga-un keo-pi ha-na ju-se-yo.', m: { id: 'Tolong satu kopi dingin.', en: 'One iced coffee, please.' }, voice: 'm1' },
+        { who: 'panda', name: '팬더 (Panda)', ko: '케이크도 있어요. 맛있어요!', rom: 'ke-i-keu-do i-sseo-yo. ma-si-sseo-yo!', m: { id: 'Ada kue juga. Enak!', en: 'We have cake too. Delicious!' }, voice: 'f1' },
+        { who: 'tiger', name: '호랑이 (Tiger)', ko: '그럼 케이크도 주세요.', rom: 'geu-reom ke-i-keu-do ju-se-yo.', m: { id: 'Kalau begitu, kuenya juga.', en: 'Then cake too, please.' }, voice: 'm1' },
+      ],
+      dialogueQ: {
+        q: { id: 'Apa yang dipesan Harimau di kafe?', en: 'What does Tiger order at the café?' },
+        answer: '커피 & 케이크 (Kopi & Kue)',
+        distractors: ['물 (Air)', '주스 (Jus)', '빵 (Roti)'],
+      },
+      builds: [
+        { prompt: { id: 'Tolong kopi.', en: 'Coffee, please.' }, answer: ['커피', '주세요.'], extras: ['물', '빵'], rom: 'keo-pi ju-se-yo.' },
+        { prompt: { id: 'Tolong air dan kue.', en: 'Water and cake, please.' }, answer: ['물하고', '케이크', '주세요.'], extras: ['커피'], rom: 'mu-ra-go ke-i-keu ju-se-yo.' },
+      ],
+      fill: { sentence: '차가운 커피 하나 ___.', m: { id: 'Tolong satu kopi dingin.', en: 'One iced coffee, please.' }, answer: '주세요', distractors: ['물', '빵', '주스'] },
+      speaks: [
+        { ko: '커피 주세요.', rom: 'keo-pi ju-se-yo.', m: { id: 'Tolong kopi.', en: 'Coffee, please.' } },
+        { ko: '케이크가 맛있어요.', rom: 'ke-i-keu-ga ma-si-sseo-yo.', m: { id: 'Kuenya enak.', en: 'The cake is delicious.' } },
+      ],
+      grammar: {
+        pattern: 'N 주세요',
+        title: { id: 'Meminta dengan Sopan (Tolong beri…)', en: 'Polite Request (Please give me…)' },
+        desc: { id: 'Sebutkan nama barang lalu tambahkan 주세요 untuk memesan makanan atau minuman.', en: 'Say the item name followed by 주세요 to order food or drinks politely.' },
+        example: { ko: '커피 하나 주세요.', rom: 'keo-pi ha-na ju-se-yo.', m: { id: 'Tolong satu kopi.', en: 'One coffee, please.' } },
+      },
+    };
+  }
+  if (track === 'topik') {
+    const words: Word[] = [
+      { id: 'topik_c3_w0', ko: '저', rom: 'jeo', m: { id: 'saya (sopan)', en: 'I (polite)' }, pos: { id: 'kata ganti', en: 'pronoun' } },
+      { id: 'topik_c3_w1', ko: '이름', rom: 'i-reum', m: { id: 'nama', en: 'name' }, pos: { id: 'kata benda', en: 'noun' } },
+      { id: 'topik_c3_w2', ko: '나라', rom: 'na-ra', m: { id: 'negara', en: 'country' }, pos: { id: 'kata benda', en: 'noun' } },
+      { id: 'topik_c3_w3', ko: '사람', rom: 'sa-ram', m: { id: 'orang', en: 'person' }, pos: { id: 'kata benda', en: 'noun' } },
+      { id: 'topik_c3_w4', ko: '한국', rom: 'han-guk', m: { id: 'Korea', en: 'Korea' }, pos: { id: 'kata benda', en: 'noun' } },
+      { id: 'topik_c3_w5', ko: '학생', rom: 'hak-saeng', m: { id: 'pelajar', en: 'student' }, pos: { id: 'kata benda', en: 'noun' } },
+    ];
+    return {
+      num: 3, track, band: 0, hook: '처음 뵙겠습니다!',
+      title: { id: 'Perkenalan: Nama, Negara & Pekerjaan', en: 'Introductions: Name, Country & Job' },
+      words,
+      dialogue: [
+        { who: 'panda', name: '팬더 (Panda)', ko: '안녕하세요! 이름이 뭐예요?', rom: 'an-nyeong-ha-se-yo! i-reu-mi mwo-ye-yo?', m: { id: 'Halo! Siapa namamu?', en: 'Hello! What is your name?' }, voice: 'f1' },
+        { who: 'tiger', name: '호랑이 (Tiger)', ko: '저는 호랑이예요. 학생이에요.', rom: 'jeo-neun ho-rang-i-ye-yo. hak-saeng-i-e-yo.', m: { id: 'Saya Harimau. Saya pelajar.', en: 'I am Tiger. I am a student.' }, voice: 'm1' },
+        { who: 'panda', name: '팬더 (Panda)', ko: '어느 나라 사람이에요?', rom: 'eo-neu na-ra sa-ra-mi-e-yo?', m: { id: 'Orang negara mana?', en: 'Which country are you from?' }, voice: 'f1' },
+        { who: 'tiger', name: '호랑이 (Tiger)', ko: '저는 인도네시아 사람이에요.', rom: 'jeo-neun in-do-ne-si-a sa-ra-mi-e-yo.', m: { id: 'Saya orang Indonesia.', en: 'I am Indonesian.' }, voice: 'm1' },
+      ],
+      dialogueQ: {
+        q: { id: 'Apa pekerjaan Harimau?', en: 'What is Tiger’s occupation?' },
+        answer: '학생 (Pelajar / Student)',
+        distractors: ['의사 (Dokter)', '가수 (Penyanyi)', '선생님 (Guru)'],
+      },
+      builds: [
+        { prompt: { id: 'Saya pelajar.', en: 'I am a student.' }, answer: ['저는', '학생이에요.'], extras: ['나라', '한국'], rom: 'jeo-neun hak-saeng-i-e-yo.' },
+        { prompt: { id: 'Saya orang Korea.', en: 'I am Korean.' }, answer: ['저는', '한국', '사람이에요.'], extras: ['이름'], rom: 'jeo-neun han-guk sa-ra-mi-e-yo.' },
+      ],
+      fill: { sentence: '저는 인도네시아 ___이에요.', m: { id: 'Saya orang Indonesia.', en: 'I am Indonesian.' }, answer: '사람', distractors: ['이름', '나라', '한국'] },
+      speaks: [
+        { ko: '저는 학생이에요.', rom: 'jeo-neun hak-saeng-i-e-yo.', m: { id: 'Saya pelajar.', en: 'I am a student.' } },
+        { ko: '이름이 뭐예요?', rom: 'i-reu-mi mwo-ye-yo?', m: { id: 'Siapa namamu?', en: 'What is your name?' } },
+      ],
+      grammar: {
+        pattern: 'N이에요 / N예요',
+        title: { id: 'Adalah (Kalimat Perkenalan)', en: 'To Be (Introductions)' },
+        desc: { id: 'Gunakan 이에요 setelah konsonan akhir (학생이에요) dan 예요 setelah vokal (의사예요).', en: 'Use 이에요 after a final consonant (학생이에요) and 예요 after a vowel (의사예요).' },
+        example: { ko: '저는 학생이에요.', rom: 'jeo-neun hak-saeng-i-e-yo.', m: { id: 'Saya pelajar.', en: 'I am a student.' } },
+      },
+    };
+  }
+  const words: Word[] = [
+    { id: 'eps_c3_w0', ko: '공장', rom: 'gong-jang', m: { id: 'pabrik', en: 'factory' }, pos: { id: 'tempat', en: 'place' } },
+    { id: 'eps_c3_w1', ko: '사무실', rom: 'sa-mu-sil', m: { id: 'kantor', en: 'office' }, pos: { id: 'tempat', en: 'place' } },
+    { id: 'eps_c3_w2', ko: '기숙사', rom: 'gi-suk-sa', m: { id: 'asrama', en: 'dormitory' }, pos: { id: 'tempat', en: 'place' } },
+    { id: 'eps_c3_w3', ko: '식당', rom: 'sik-dang', m: { id: 'kantin', en: 'cafeteria' }, pos: { id: 'tempat', en: 'place' } },
+    { id: 'eps_c3_w4', ko: '창고', rom: 'chang-go', m: { id: 'gudang', en: 'warehouse' }, pos: { id: 'tempat', en: 'place' } },
+    { id: 'eps_c3_w5', ko: '휴게실', rom: 'hyu-ge-sil', m: { id: 'ruang istirahat', en: 'break room' }, pos: { id: 'tempat', en: 'place' } },
+  ];
+  return {
+    num: 3, track, band: 0, hook: '첫 출근! 여기가 어디예요?',
+    title: { id: 'Tempat Kerja & Posisi Barang', en: 'Workplace Rooms & Locations' },
+    words,
+    dialogue: [
+      { who: 'panda', name: '팬더 (Panda)', ko: '여기는 공장이에요.', rom: 'yeo-gi-neun gong-jang-i-e-yo.', m: { id: 'Ini pabrik.', en: 'This is the factory.' }, voice: 'f1' },
+      { who: 'tiger', name: '호랑이 (Tiger)', ko: '식당은 어디에 있어요?', rom: 'sik-dang-eun eo-di-e i-sseo-yo?', m: { id: 'Di mana kantinnya?', en: 'Where is the cafeteria?' }, voice: 'm1' },
+      { who: 'panda', name: '팬더 (Panda)', ko: '식당은 기숙사 옆에 있어요.', rom: 'sik-dang-eun gi-suk-sa yeo-pe i-sseo-yo.', m: { id: 'Kantin ada di samping asrama.', en: 'The cafeteria is next to the dorm.' }, voice: 'f1' },
+      { who: 'tiger', name: '호랑이 (Tiger)', ko: '네, 감사합니다!', rom: 'ne, gam-sa-ham-ni-da!', m: { id: 'Ya, terima kasih!', en: 'Yes, thank you!' }, voice: 'm1' },
+    ],
+    dialogueQ: {
+      q: { id: 'Di mana letak kantin (식당)?', en: 'Where is the cafeteria (식당)?' },
+      answer: '기숙사 옆 (Samping asrama / Next to dorm)',
+      distractors: ['창고 안 (Dalam gudang)', '사무실 위 (Atas kantor)', '공장 밖 (Luar pabrik)'],
+    },
+    builds: [
+      { prompt: { id: 'Ini pabrik.', en: 'This is the factory.' }, answer: ['여기는', '공장이에요.'], extras: ['식당', '창고'], rom: 'yeo-gi-neun gong-jang-i-e-yo.' },
+      { prompt: { id: 'Di mana ruang istirahat?', en: 'Where is the break room?' }, answer: ['휴게실은', '어디에', '있어요?'], extras: ['기숙사'], rom: 'hyu-ge-si-reun eo-di-e i-sseo-yo?' },
+    ],
+    fill: { sentence: '여기는 ___이에요.', m: { id: 'Ini pabrik.', en: 'This is the factory.' }, answer: '공장', distractors: ['기숙사', '창고', '사무실'] },
+    speaks: [
+      { ko: '여기는 공장이에요.', rom: 'yeo-gi-neun gong-jang-i-e-yo.', m: { id: 'Ini pabrik.', en: 'This is the factory.' } },
+      { ko: '휴게실은 어디에 있어요?', rom: 'hyu-ge-si-reun eo-di-e i-sseo-yo?', m: { id: 'Di mana ruang istirahat?', en: 'Where is the break room?' } },
+    ],
+    grammar: {
+      pattern: 'N은/는 어디에 있어요?',
+      title: { id: 'Menanyakan Lokasi Tempat', en: 'Asking Where a Place Is' },
+      desc: { id: 'Gunakan pola ini untuk menanyakan lokasi ruangan di pabrik, asrama, atau kantor.', en: 'Use this pattern to ask where rooms or tools are located at work.' },
+      example: { ko: '식당은 어디에 있어요?', rom: 'sik-dang-eun eo-di-e i-sseo-yo?', m: { id: 'Di mana kantinnya?', en: 'Where is the cafeteria?' } },
+    },
+  };
+}
+
+/** O(1) cached loader for all 450 authentic chapters (150 x 3 tracks). */
 const chapterCache = new Map<string, Chapter>();
 
 export function getChapter(track: Track, num: number): Chapter {
@@ -213,137 +424,15 @@ export function getChapter(track: Track, num: number): Chapter {
   const cached = chapterCache.get(cacheKey);
   if (cached) return cached;
 
-  const seeds = TRACK_SEEDS[track];
-  const seed = seeds[(chNum - 1) % seeds.length];
-  const cycle = Math.floor((chNum - 1) / seeds.length) + 1;
-  const partSuffix = cycle > 1 ? ` (${cycle})` : '';
-
-  // Select 6 distinct authentic Korean words from POOL tailored by track offset & chapter index
-  const baseIdx = (TRACK_OFFSET[track] + (chNum - 1) * 5) % POOL.length;
-  const picked: RawVocab[] = [];
-  const seen = new Set<string>();
-  let cursor = baseIdx;
-  while (picked.length < 6) {
-    const cand = POOL[cursor % POOL.length];
-    if (!seen.has(cand.ko)) {
-      seen.add(cand.ko);
-      picked.push(cand);
-    }
-    cursor += 1;
+  let chapter: Chapter;
+  if (chNum === 1 || chNum === 2) {
+    chapter = buildHangulMetaChapter(track, chNum);
+  } else if (chNum === 3) {
+    chapter = buildGentleChapter3(track);
+  } else {
+    const raw = CURATED_MAPS[track].get(chNum) ?? CURATED_MAPS[track].get(4)!;
+    chapter = hydrateChapter(track, raw);
   }
-
-  const words: Word[] = picked.map((v, idx) => ({
-    id: `${track}_c${chNum}_w${idx}_${v.id}`,
-    ko: v.ko,
-    rom: v.rom || romanizeKorean(v.ko),
-    m: { id: v.idM, en: v.enM },
-    pos: { id: v.ko.endsWith('다') ? 'kata kerja / sifat' : 'kosakata', en: v.ko.endsWith('다') ? 'verb / adj' : 'vocab' },
-  }));
-
-  const w0 = picked[0];
-  const w1 = picked[1];
-  const w2 = picked[2];
-  const w3 = picked[3];
-
-  // Chapter dialogue between Momoring Chinese Panda ('panda') and Jalan Korea 3D Baby Tiger ('tiger')
-  const dialogue = [
-    {
-      who: 'panda' as const,
-      name: '팬더 (Panda)',
-      ko: w0.exKo,
-      rom: romanizeKorean(w0.exKo),
-      m: { id: w0.exId, en: w0.exEn },
-      voice: 'f1' as const,
-    },
-    {
-      who: 'tiger' as const,
-      name: '호랑이 (Tiger)',
-      ko: w1.exKo,
-      rom: romanizeKorean(w1.exKo),
-      m: { id: w1.exId, en: w1.exEn },
-      voice: 'm1' as const,
-    },
-    {
-      who: 'panda' as const,
-      name: '팬더 (Panda)',
-      ko: w2.exKo,
-      rom: romanizeKorean(w2.exKo),
-      m: { id: w2.exId, en: w2.exEn },
-      voice: 'f1' as const,
-    },
-    {
-      who: 'tiger' as const,
-      name: '호랑이 (Tiger)',
-      ko: `네, 잘 알겠어요! "${w0.ko}" 기억할게요.`,
-      rom: romanizeKorean(`네, 잘 알겠어요! ${w0.ko} 기억할게요.`),
-      m: { id: `Ya, saya paham! Saya akan ingat "${w0.idM}".`, en: `Got it! I will remember "${w0.enM}".` },
-      voice: 'm1' as const,
-    },
-  ];
-
-  // Build sentence pieces from real Korean example sentences
-  const toTokens = (sent: string) => {
-    const raw = sent.replace(/([.,?!])/g, ' $1').trim().split(/\s+/).filter(Boolean);
-    return raw.length >= 2 ? raw : [sent, '요.'];
-  };
-
-  const b0Toks = toTokens(w0.exKo);
-  const b1Toks = toTokens(w2.exKo);
-
-  const fillTarget = w1.ko;
-  const fillSent = w1.exKo.includes(fillTarget)
-    ? w1.exKo.replace(fillTarget, '___')
-    : `오늘 ___ 공부해요.`;
-
-  const chapter: Chapter = {
-    num: chNum,
-    track,
-    band: bandOfChapter(chNum),
-    hook: chNum === 150 ? '축하해요! 150챕터 최종 마스터' : seed.hook,
-    title:
-      chNum === 150
-        ? { id: 'Bab 150 · Ulasan Total & Persiapan Ujian Akhir', en: 'Ch. 150 · Master Wrap-up & Final Exam Prep' }
-        : { id: `${seed.id}${partSuffix}`, en: `${seed.en}${partSuffix}` },
-    words,
-    dialogue,
-    dialogueQ: {
-      q: {
-        id: `Apa arti kata kunci "${w0.ko}" yang dibahas Panda & Tiger?`,
-        en: `What does the key word "${w0.ko}" from Panda & Tiger's chat mean?`,
-      },
-      answer: `${w0.idM} / ${w0.enM}`,
-      distractors: [
-        `${w1.idM} / ${w1.enM}`,
-        `${w2.idM} / ${w2.enM}`,
-        `${w3.idM} / ${w3.enM}`,
-      ],
-    },
-    builds: [
-      {
-        prompt: { id: w0.exId, en: w0.exEn },
-        answer: b0Toks,
-        extras: [w3.ko, picked[4].ko].filter((x) => !b0Toks.includes(x)),
-        rom: romanizeKorean(w0.exKo),
-      },
-      {
-        prompt: { id: w2.exId, en: w2.exEn },
-        answer: b1Toks,
-        extras: [picked[4].ko, picked[5].ko].filter((x) => !b1Toks.includes(x)),
-        rom: romanizeKorean(w2.exKo),
-      },
-    ],
-    fill: {
-      sentence: fillSent,
-      m: { id: w1.exId, en: w1.exEn },
-      answer: fillTarget,
-      distractors: [w0.ko, w2.ko, w3.ko],
-    },
-    speaks: [
-      { ko: w0.exKo, rom: romanizeKorean(w0.exKo), m: { id: w0.exId, en: w0.exEn } },
-      { ko: w1.exKo, rom: romanizeKorean(w1.exKo), m: { id: w1.exId, en: w1.exEn } },
-    ],
-    grammar: GRAMMAR_BANK[(chNum - 1) % GRAMMAR_BANK.length],
-  };
 
   chapterCache.set(cacheKey, chapter);
   return chapter;
@@ -406,7 +495,7 @@ export function checkpointById(id: string): Checkpoint | undefined {
 }
 
 export function lookupWordById(wordId: string): Word | undefined {
-  const m = /^(general|topik|eps)_c(\d+)_w(\d+)_/.exec(wordId);
+  const m = /^(general|topik|eps)_c(\d+)_w(\d+)(?:_.*)?$/.exec(wordId);
   if (!m) return undefined;
   const ch = getChapter(m[1] as Track, Number(m[2]));
   return ch.words[Number(m[3])];

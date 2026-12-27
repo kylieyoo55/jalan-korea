@@ -41,7 +41,9 @@ export function playUri(uri: string, onDone?: () => void, playbackRate = 1): boo
     webEl.onerror = null;
     webEl.pause();
     webEl.src = uri;
+    webEl.defaultPlaybackRate = playbackRate;
     webEl.playbackRate = playbackRate;
+    (webEl as HTMLAudioElement & { preservesPitch?: boolean }).preservesPitch = true;
     webEl.currentTime = 0;
     webEl.onended = () => { if (webEl) webEl.onended = null; onDone?.(); };
     webEl.onerror = () => { if (webEl) webEl.onerror = null; onDone?.(); };

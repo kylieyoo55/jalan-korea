@@ -1,7 +1,7 @@
-// 3-step Momoring-style Onboarding for Jalan Korea v2.0:
+// Momoring-style Onboarding for Jalan Korea v2.0:
 // 1) Native language (Bahasa Indonesia / English) + Name
 // 2) Korean Track (General Korean 150 Ch / TOPIK 150 Ch / EPS-TOPIK 150 Ch)
-// 3) Starting Chapter Level
+// 3) Starting Level OR Interactive Placement Test (LevelTestScreen)
 import { Ionicons } from '@expo/vector-icons';
 import React, { useState } from 'react';
 import { ScrollView, Text, TextInput, View } from 'react-native';
@@ -10,10 +10,11 @@ import { Bubble, Flag, Stage } from '../art';
 import { tr } from '../i18n';
 import type { ImgKey } from '../images';
 import { useNav } from '../nav';
+import { playSfx } from '../sfx';
 import { useStore } from '../store';
 import { C } from '../theme';
-import { TRACK_META, type NL, type Track } from '../types';
-import { Card, FlatCTA, Mascot, RoundIcon, Screen, Tap, st } from '../ui';
+import { TRACK_META, type G, type NL, type Track } from '../types';
+import { CTA, Card, FlatCTA, Mascot, Option, Progress, RoundIcon, Screen, SpeakerBtn, Tap, sayKorean, st } from '../ui';
 
 function Footer({ children }: { children: React.ReactNode }) {
   const ins = useSafeAreaInsets();
@@ -34,9 +35,9 @@ function Header({ title, sub, onBack }: { title: string; sub: string; onBack?: (
   );
 }
 
-const sel = (on: boolean) => (on ? { borderColor: C.skyDark, borderWidth: 2.5 } : { borderColor: 'transparent', borderWidth: 2.5 });
+const sel = (on: boolean) => (on ? { borderColor: C.sky, borderWidth: 2.5 } : { borderColor: 'transparent', borderWidth: 2.5 });
 
-/* ---------- Step 1: UI Language (Indonesian / English) & Name ---------- */
+/* ---------- Step 1: UI Language (Bahasa Indonesia / English) & Name ---------- */
 export function NativeScreen() {
   const { s, set } = useStore();
   const nav = useNav();
@@ -51,11 +52,11 @@ export function NativeScreen() {
     <Screen>
       <ScrollView contentContainerStyle={{ paddingBottom: 20 }} keyboardShouldPersistTaps="handled">
         <Header title={tr('welcomeTitle', nl)} sub={tr('speakTitle', nl)} />
-        <Card style={{ marginHorizontal: 22, marginTop: 46 }}>
-          <Stage height={134} pop={44}>
-            <Mascot k="tiger_main" width={196} style={{ marginBottom: 0 }} />
-            <Bubble text="안녕하세요!" style={{ left: 12, top: 10 }} />
-            <Bubble text={nl === 'id' ? 'Halo!' : 'Hello!'} style={{ right: 14, top: 10 }} />
+        <Card style={{ marginHorizontal: 22, marginTop: 48 }}>
+          <Stage height={148} pop={52}>
+            <Mascot k="tiger_main" width={152} style={{ marginBottom: 2 }} />
+            <Bubble text="안녕하세요!" style={{ left: 12, top: 8 }} />
+            <Bubble text={nl === 'id' ? 'Halo!' : 'Hello!'} style={{ right: 14, top: 8 }} />
           </Stage>
         </Card>
         <View style={{ paddingHorizontal: 22, marginTop: 18 }}>
@@ -101,9 +102,9 @@ export function TrackScreen() {
   const nl = s.nl;
   const [track, setTrack] = useState<Track>(s.track);
   const cards: { k: Track; icon: ImgKey; tag: string }[] = [
-    { k: 'general', icon: 'tiger_wave', tag: '150 Chapters · 5+1' },
-    { k: 'topik', icon: 'tiger_study', tag: '150 Chapters · TOPIK I–II' },
-    { k: 'eps', icon: 'tiger_speak', tag: '150 Chapters · EPS-TOPIK' },
+    { k: 'general', icon: 'tiger_main', tag: 'Starter → Master · 5+1 Roadmap' },
+    { k: 'topik', icon: 'tiger_study', tag: 'TOPIK I–II · Lv.1 to Lv.6' },
+    { k: 'eps', icon: 'tiger_speak', tag: 'EPS-TOPIK · Workplace & E-7-4' },
   ];
 
   return (
@@ -150,7 +151,7 @@ export function TrackScreen() {
   );
 }
 
-/* ---------- Step 3: Starting Level ---------- */
+/* ---------- Step 3: Starting Level OR Quick Placement Test ---------- */
 export function LevelScreen() {
   const { s, set, setTrackChapter } = useStore();
   const nav = useNav();
@@ -159,7 +160,7 @@ export function LevelScreen() {
 
   const levels: { ch: number; icon: ImgKey; title: string; sub: string }[] = [
     { ch: 1, icon: 'icon_basics', title: tr('startHangul', nl), sub: tr('startHangulSub', nl) },
-    { ch: 4, icon: 'icon_beginner', title: tr('startElem', nl), sub: tr('startElemSub', nl) },
+    { ch: 3, icon: 'icon_beginner', title: nl === 'id' ? 'Dasar · Sudah Bisa Hangul (Bab 3)' : 'Basic · I Can Read Hangul (Ch. 3)', sub: tr('startElemSub', nl) },
     { ch: 51, icon: 'icon_intermediate', title: tr('startMid', nl), sub: tr('startMidSub', nl) },
     { ch: 101, icon: 'icon_advanced', title: tr('startAdv', nl), sub: tr('startAdvSub', nl) },
   ];
@@ -169,6 +170,24 @@ export function LevelScreen() {
       <ScrollView contentContainerStyle={{ paddingBottom: 20 }}>
         <Header title={tr('chooseLevel', nl)} sub={tr('chooseLevelSub', nl)} onBack={nav.back} />
         <View style={{ paddingHorizontal: 22 }}>
+          {/* Quick Placement Test option (exact Momoring pattern) */}
+          <Tap onPress={() => nav.push({ name: 'levelTest' })} style={{ marginBottom: 14 }}>
+            <View style={[st.card, { flexDirection: 'row', alignItems: 'center', padding: 15, backgroundColor: C.skySoft, borderWidth: 1.5, borderColor: C.skyPastel }]}>
+              <View style={{ width: 52, height: 52, borderRadius: 14, backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center', marginRight: 14 }}>
+                <Mascot k="icon_leveltest" width={34} bob={false} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={{ fontSize: 16.5, fontWeight: '800', color: C.skyDark }}>
+                  {nl === 'id' ? 'Tes Penempatan Level (1 Menit)' : 'Find My Level · Quick Placement Test'}
+                </Text>
+                <Text style={{ fontSize: 12.5, color: C.sub, marginTop: 2 }}>
+                  {nl === 'id' ? '6 soal singkat untuk menentukan bab awal terbaikmu' : '6 quick questions to place you at the right chapter'}
+                </Text>
+              </View>
+              <Ionicons name="chevron-forward" size={20} color={C.skyDark} />
+            </View>
+          </Tap>
+
           {levels.map((lv) => {
             const on = ch === lv.ch;
             return (
@@ -198,6 +217,162 @@ export function LevelScreen() {
           }}
         />
       </Footer>
+    </Screen>
+  );
+}
+
+/* ---------- Step 3b: Interactive 6-Question Placement Test ---------- */
+const PLACEMENT_QS: { ko: string; audio: string; q: G; opts: G[]; ans: number }[] = [
+  {
+    ko: 'ㅏ', audio: '아',
+    q: { id: 'Bunyi vokal Hangul ini adalah…', en: 'This Hangul vowel sounds like…' },
+    opts: [{ id: 'a', en: 'a' }, { id: 'o', en: 'o' }, { id: 'u', en: 'u' }, { id: 'i', en: 'i' }],
+    ans: 0,
+  },
+  {
+    ko: '우유', audio: '우유',
+    q: { id: 'Apa arti kata "우유"?', en: 'What does "우유" mean?' },
+    opts: [{ id: 'kopi', en: 'coffee' }, { id: 'susu', en: 'milk' }, { id: 'air', en: 'water' }, { id: 'roti', en: 'bread' }],
+    ans: 1,
+  },
+  {
+    ko: '커피 하나 주세요.', audio: '커피 하나 주세요.',
+    q: { id: 'Apa arti kalimat ini?', en: 'What does this sentence mean?' },
+    opts: [
+      { id: 'Tolong satu kopi.', en: 'One coffee, please.' },
+      { id: 'Kopinya terlalu panas.', en: 'The coffee is too hot.' },
+      { id: 'Di mana kafe?', en: 'Where is the café?' },
+      { id: 'Berapa harganya?', en: 'How much is it?' },
+    ],
+    ans: 0,
+  },
+  {
+    ko: '안전모를 꼭 써야 돼요.', audio: '안전모를 꼭 써야 돼요.',
+    q: { id: 'Apa maksud "-야 돼요" di sini?', en: 'What does "-야 돼요" mean here?' },
+    opts: [
+      { id: 'Harus memakai helm keselamatan', en: 'Must wear a safety helmet' },
+      { id: 'Boleh melepas helm', en: 'May take off the helmet' },
+      { id: 'Ingin membeli helm', en: 'Want to buy a helmet' },
+      { id: 'Sudah memakai helm kemarin', en: 'Wore a helmet yesterday' },
+    ],
+    ans: 0,
+  },
+  {
+    ko: '비가 올 것 같아요.', audio: '비가 올 것 같아요.',
+    q: { id: 'Pilih terjemahan paling tepat:', en: 'Choose the best translation:' },
+    opts: [
+      { id: 'Kemarin hujan deras.', en: 'It rained heavily yesterday.' },
+      { id: 'Sepertinya akan turun hujan.', en: 'It looks like it is going to rain.' },
+      { id: 'Saya suka hujan.', en: 'I like rain.' },
+      { id: 'Jangan keluar saat hujan.', en: 'Do not go out in the rain.' },
+    ],
+    ans: 1,
+  },
+  {
+    ko: '늦은 바람에 기차를 놓쳤어요.', audio: '늦은 바람에 기차를 놓쳤어요.',
+    q: { id: 'Apa nuansa "-는 바람에" dalam kalimat ini?', en: 'What nuance does "-는 바람에" express?' },
+    opts: [
+      { id: 'Harapan masa depan', en: 'Future hope' },
+      { id: 'Penyebab tak terduga dengan hasil negatif', en: 'Unintended cause leading to a negative result' },
+      { id: 'Perbandingan dua hal', en: 'Comparing two things' },
+      { id: 'Ajakan sopan', en: 'Polite invitation' },
+    ],
+    ans: 1,
+  },
+];
+
+export function LevelTestScreen() {
+  const { s, set, setTrackChapter } = useStore();
+  const nav = useNav();
+  const nl = s.nl;
+  const [i, setI] = useState(0);
+  const [score, setScore] = useState(0);
+  const [picked, setPicked] = useState<number | null>(null);
+  const done = i >= PLACEMENT_QS.length;
+
+  const placedChapter = score <= 1 ? 1 : score <= 3 ? 3 : score <= 4 ? 51 : 101;
+  const placedLabel: G =
+    placedChapter === 1
+      ? { id: 'Pemula Hangul · Bab 1', en: 'Hangul Starter · Ch. 1' }
+      : placedChapter === 3
+        ? { id: 'Dasar · Bab 3', en: 'Basic · Ch. 3' }
+        : placedChapter === 51
+          ? { id: 'Menengah · Bab 51', en: 'Intermediate · Ch. 51' }
+          : { id: 'Mahir · Bab 101', en: 'Advanced · Ch. 101' };
+
+  if (done) {
+    return (
+      <Screen>
+        <View style={{ flex: 1, padding: 24, justifyContent: 'center', alignItems: 'center' }}>
+          <Mascot k="tiger_main" width={190} />
+          <Text style={{ fontSize: 14, fontWeight: '800', color: C.skyDark, marginTop: 18 }}>
+            {nl === 'id' ? 'HASIL TES LEVEL' : 'PLACEMENT RESULT'}
+          </Text>
+          <Text style={{ fontSize: 28, fontWeight: '900', color: C.text, marginTop: 6, textAlign: 'center' }}>
+            {placedLabel[nl]}
+          </Text>
+          <Text style={{ fontSize: 15, color: C.sub, marginTop: 8, textAlign: 'center', lineHeight: 22 }}>
+            {nl === 'id'
+              ? `Skor ${score}/6 · Kami atur jalur ${TRACK_META[s.track].name.id} mulai dari Bab ${placedChapter}!`
+              : `Score ${score}/6 · Your ${TRACK_META[s.track].name.en} track starts at Chapter ${placedChapter}!`}
+          </Text>
+          <CTA
+            label={tr('startLearning', nl)}
+            style={{ width: '100%', marginTop: 28 }}
+            onPress={() => {
+              setTrackChapter(s.track, placedChapter);
+              set({ onboarded: true });
+              nav.reset({ name: 'tabs', tab: 'learn' });
+            }}
+          />
+        </View>
+      </Screen>
+    );
+  }
+
+  const q = PLACEMENT_QS[i];
+  const pick = (idx: number) => {
+    if (picked !== null) return;
+    setPicked(idx);
+    const ok = idx === q.ans;
+    playSfx(ok ? 'correct' : 'wrong', s.sound);
+    if (ok) setScore((sc) => sc + 1);
+    setTimeout(() => {
+      setPicked(null);
+      setI((cur) => cur + 1);
+    }, 650);
+  };
+
+  return (
+    <Screen>
+      <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 18, paddingTop: 12 }}>
+        <RoundIcon name="chevron-back" size={34} onPress={nav.back} />
+        <Progress value={(i + 1) / PLACEMENT_QS.length} style={{ flex: 1, marginHorizontal: 12 }} />
+        <Text style={{ fontSize: 13, fontWeight: '700', color: C.sub }}>{i + 1}/{PLACEMENT_QS.length}</Text>
+      </View>
+      <ScrollView contentContainerStyle={{ padding: 18 }}>
+        <View style={{ alignItems: 'center', marginBottom: -12, zIndex: 3 }}>
+          <Mascot k="tiger_peek" width={220} />
+        </View>
+        <Card style={{ padding: 22, alignItems: 'center', marginBottom: 16 }}>
+          <Text style={{ fontSize: 14.5, fontWeight: '700', color: C.sub, textAlign: 'center' }}>{q.q[nl]}</Text>
+          <Text style={{ fontSize: q.ko.length <= 2 ? 48 : 24, fontWeight: '800', color: C.text, marginTop: 10, textAlign: 'center' }}>
+            {q.ko}
+          </Text>
+          <View style={{ marginTop: 12 }}>
+            <SpeakerBtn size={42} onPress={() => sayKorean(q.audio)} />
+          </View>
+        </Card>
+        {q.opts.map((o, idx) => (
+          <Option
+            key={idx}
+            n={idx + 1}
+            title={o[nl]}
+            onPress={() => pick(idx)}
+            state={picked === null ? 'idle' : idx === q.ans ? 'correct' : idx === picked ? 'wrong' : 'dim'}
+          />
+        ))}
+      </ScrollView>
     </Screen>
   );
 }

@@ -107,6 +107,7 @@ export type DramaScene = {
   };
   lines: DramaLine[];
   expr: DramaExpr[];
+  vocab?: { ko: string; rom: string; m: G }[];
   storyQ: { q: G; opts: G[] }; // opts[0] is correct; app shuffles
   replyQ: { partner: string; opts: string[]; explain: G }; // opts[0] is correct
 };
@@ -120,11 +121,11 @@ export type Certificate = {
 };
 
 export const STEP_NAMES: G[] = [
-  { id: 'Kosakata Baru', en: 'New Words' },
-  { id: 'Dengar & Ulas', en: 'Listening & Review' },
-  { id: 'Dialog Situasi', en: 'Situation Dialogue' },
-  { id: 'Susun Kalimat', en: 'Sentence Builder' },
-  { id: 'Bicara & Tiru', en: 'AI Speaking' },
+  { id: 'Kosakata', en: 'New Words' },
+  { id: 'Dengar', en: 'Listening' },
+  { id: 'Dialog', en: 'Dialogue' },
+  { id: 'Kalimat', en: 'Builder' },
+  { id: 'Bicara', en: 'Speaking' },
   { id: 'Ujian Bab ★', en: 'Chapter Test ★' },
 ];
 
@@ -132,21 +133,21 @@ export const TRACK_META: Record<Track, { name: G; badge: string; desc: G; color:
   general: {
     name: { id: 'Bahasa Korea Umum', en: 'General Korean' },
     badge: '150 Ch',
-    desc: { id: 'Hangul hingga fasih sehari-hari (150 Bab)', en: 'Hangul to fluent daily Korean (150 Chapters)' },
+    desc: { id: 'Hangul hingga fasih sehari-hari', en: 'Hangul to fluent daily Korean' },
     color: 'sky',
     chapters: 150,
   },
   topik: {
     name: { id: 'Persiapan TOPIK I & II', en: 'TOPIK I → II Prep' },
     badge: '150 Ch',
-    desc: { id: 'Target skor tinggi TOPIK I–II (150 Bab)', en: 'Structured TOPIK I–II mastery (150 Chapters)' },
+    desc: { id: 'Target skor tinggi TOPIK I–II', en: 'Structured TOPIK I–II mastery' },
     color: 'indigo',
     chapters: 150,
   },
   eps: {
     name: { id: 'Persiapan EPS-TOPIK', en: 'EPS-TOPIK Prep' },
     badge: '150 Ch',
-    desc: { id: 'Kerja di Korea, K3 & ujian EPS (150 Bab)', en: 'Work in Korea, safety & EPS exam (150 Chapters)' },
+    desc: { id: 'Kerja di Korea, K3 & ujian EPS', en: 'Work in Korea, safety & EPS exam' },
     color: 'teal',
     chapters: 150,
   },

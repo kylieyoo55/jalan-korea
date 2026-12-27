@@ -7,7 +7,7 @@ export const S = {
   nameLabel: { id: 'Siapa nama panggilanmu?', en: 'What should we call you?' },
   namePh: { id: 'Nama kamu', en: 'Your name' },
   chooseTrack: { id: 'Pilih Jalur Belajarmu', en: 'Choose Your Korean Track' },
-  chooseTrackSub: { id: 'Masing-masing 150 bab lengkap (5+1 langkah)', en: 'Each track has 150 chapters (5+1 roadmap)' },
+  chooseTrackSub: { id: 'Kurikulum terstruktur per level (5+1 langkah)', en: 'Structured level-by-level roadmap (5+1 steps)' },
   chooseLevel: { id: 'Mulai dari Level Mana?', en: 'Where Should We Start?' },
   chooseLevelSub: { id: 'Bisa diganti kapan saja di halaman utama', en: 'You can adjust your chapter anytime' },
   startHangul: { id: 'Mulai dari Hangul (Bab 1)', en: 'Start from Hangul (Chapter 1)' },
@@ -45,7 +45,7 @@ export const S = {
   amazing: { id: 'Keren banget hari ini!', en: 'Amazing job today!' },
   tryAgain: { id: 'Coba sekali lagi yuk!', en: 'One more try!' },
   miniTestReady: { id: 'Ujian Cek 3 Bab Siap!', en: '3-Chapter Check Test Ready!' },
-  finalExamReady: { id: 'Ujian Akhir Total (Bab 150)!', en: 'Final Comprehensive Exam (Ch. 150)!' },
+  finalExamReady: { id: 'Ujian Akhir Total Siap!', en: 'Final Comprehensive Exam Ready!' },
   audioHybrid: { id: 'Audio Hibrida Google', en: 'Hybrid Google Audio' },
   audioHybridDesc: {
     id: 'Huruf & kata ≤3 huruf: suara presisi (WaveNet) · Dialog & K-Drama: suara alami (Chirp3-HD)',

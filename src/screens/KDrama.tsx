@@ -1,7 +1,7 @@
 // K-Drama tab (Momoring Drama flow 100% preserved, renamed to K-Drama, migrated from Jalan Korea Conversation data).
 // Uses Momoring's Chinese character portraits (Person.tsx) and Zone B natural Chirp3-HD Korean audio.
 import { Ionicons } from '@expo/vector-icons';
-import React, { useLayoutEffect, useRef, useState } from 'react';
+import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import { useScreenSize } from '../components/DeviceFrame';
 import { Person } from '../components/Person';
@@ -15,18 +15,21 @@ import {
   buildKDramaQuiz,
   sceneById,
   scenesInGroup,
+  type DramaMatchPair,
 } from '../data/kdrama';
 import { IMG } from '../images';
+import { shuffle } from '../lib/shuffle';
 import { useNav } from '../nav';
 import { playSfx } from '../sfx';
 import { useStore } from '../store';
 import { C, shadow } from '../theme';
 import type { DramaLine, DramaScene } from '../types';
-import { CTA, Card, FullMascot, Mascot, Option, Progress, RoundIcon, Screen, SpeakerBtn, Tap, sayKorean, st, stopAllSpeech } from '../ui';
+import { Block, CTA, Card, FullMascot, Mascot, Option, Progress, RoundIcon, Screen, SpeakerBtn, Tap, sayKorean, st, stopAllSpeech } from '../ui';
 import { TabBar } from './Main';
 
 const PASS_XP = 30;
 const MIN_TILE = 84;
+const KDRAMA_SPEECH_RATE = 0.85;
 
 function SceneRow({ sc, indexInGroup }: { sc: DramaScene; indexInGroup: number }) {
   const { s } = useStore();
@@ -201,7 +204,7 @@ function LineHelp({ sc, line }: { sc: DramaScene; line: DramaLine }) {
       {line.words.map((w) => (
         <Pressable
           key={w.ko}
-          onPress={() => sayKorean(w.ko, { voice, zone: 'natural' })}
+          onPress={() => sayKorean(w.ko, { voice, zone: 'natural', rate: KDRAMA_SPEECH_RATE })}
           style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 5 }}
         >
           <Ionicons name="volume-medium" size={16} color={C.skyDark} style={{ marginRight: 7 }} />
@@ -229,7 +232,7 @@ function Talk({ sc, onNext }: { sc: DramaScene; onNext: () => void }) {
 
   const speak = (i: number) => {
     const l = sc.lines[i];
-    sayKorean(l.ko, { voice: LOOK_VOICE[sc.cast[l.who].look], zone: 'natural' });
+    sayKorean(l.ko, { voice: LOOK_VOICE[sc.cast[l.who].look], zone: 'natural', rate: KDRAMA_SPEECH_RATE });
   };
   const toggle = (i: number) => {
     follow.current = i === n - 1;
@@ -243,12 +246,12 @@ function Talk({ sc, onNext }: { sc: DramaScene; onNext: () => void }) {
         onContentSizeChange={() => { if (follow.current) scroll.current?.scrollToEnd({ animated: true }); }}
         contentContainerStyle={{ paddingHorizontal: 18, paddingBottom: 16 }}
       >
-        <Card style={{ padding: 14, marginBottom: 14, flexDirection: 'row', alignItems: 'center' }}>
-          <Text style={{ flex: 1, fontSize: 14, color: C.text, fontWeight: '600' }}>{sc.sub[nl]}</Text>
+        <Card style={{ padding: 14, marginBottom: 14, flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+          <Text style={{ flex: 1, flexShrink: 1, fontSize: 14, color: C.text, fontWeight: '600' }}>{sc.sub[nl]}</Text>
           <Pressable
             onPress={() => setMeaning(!meaning)}
             hitSlop={8}
-            style={{ backgroundColor: C.skySoft, borderRadius: 12, paddingHorizontal: 10, paddingVertical: 6, marginLeft: 10 }}
+            style={{ flexShrink: 0, backgroundColor: C.skySoft, borderRadius: 12, paddingHorizontal: 11, paddingVertical: 6 }}
           >
             <Text style={{ fontSize: 12, fontWeight: '700', color: C.skyDark }}>
               {meaning ? (nl === 'id' ? 'Sembunyikan arti' : 'Hide meaning') : nl === 'id' ? 'Lihat arti' : 'Show meaning'}
@@ -351,7 +354,7 @@ function Words({ sc, onNext }: { sc: DramaScene; onNext: () => void }) {
                 <Text style={{ fontSize: 15, fontWeight: '700', color: C.text, marginTop: 6 }}>{e.m[nl]}</Text>
                 <Text style={{ fontSize: 13, color: C.sub, marginTop: 4, lineHeight: 19 }}>{e.note[nl]}</Text>
               </View>
-              <SpeakerBtn size={42} onPress={() => sayKorean(e.real, { zone: 'natural', voice: LOOK_VOICE[sc.cast.A.look] })} />
+              <SpeakerBtn size={42} onPress={() => sayKorean(e.real, { zone: 'natural', voice: LOOK_VOICE[sc.cast.A.look], rate: KDRAMA_SPEECH_RATE })} />
             </View>
           </Card>
         ))}
@@ -360,6 +363,196 @@ function Words({ sc, onNext }: { sc: DramaScene; onNext: () => void }) {
         <CTA label={nl === 'id' ? `Mulai Kuis ${KDRAMA_QUIZ_SIZE} Soal` : `Take ${KDRAMA_QUIZ_SIZE}-Question Quiz`} onPress={onNext} />
       </View>
     </>
+  );
+}
+
+function KDramaMatchBoard({
+  pairs,
+  prompt,
+  onDone,
+}: {
+  pairs: DramaMatchPair[];
+  prompt: string;
+  onDone: (perfect: boolean) => void;
+}) {
+  const { s } = useStore();
+  const { height } = useScreenSize();
+  const rightOrder = useMemo(() => shuffle(pairs.map((_, idx) => idx)), [pairs]);
+  const [sel, setSel] = useState<number | null>(null);
+  const [matched, setMatched] = useState<number[]>([]);
+  const [miss, setMiss] = useState(0);
+  const [bad, setBad] = useState<number | null>(null);
+
+  const rows = Math.max(1, pairs.length);
+  const gap = 12;
+  const cardH = Math.max(106, Math.floor((height - 235 - (rows - 1) * gap) / rows));
+
+  const pickRight = (idx: number) => {
+    const p = pairs[idx];
+    if (p?.audio) sayKorean(p.audio, { voice: p.voice, zone: 'natural', rate: KDRAMA_SPEECH_RATE });
+    if (sel === null) return;
+    if (sel === idx) {
+      playSfx('correct', s.sound);
+      const next = [...matched, idx];
+      setMatched(next);
+      setSel(null);
+      if (next.length === pairs.length) onDone(miss <= 1);
+    } else {
+      playSfx('wrong', s.sound);
+      setMiss((m) => m + 1);
+      setBad(idx);
+      setTimeout(() => setBad(null), 450);
+    }
+  };
+
+  return (
+    <View style={{ flex: 1 }}>
+      <Card style={{ paddingVertical: 12, paddingHorizontal: 14, marginBottom: 14, alignItems: 'center' }}>
+        <View style={{ backgroundColor: C.skySoft, borderRadius: 10, paddingHorizontal: 10, paddingVertical: 4, marginBottom: 5 }}>
+          <Text style={{ fontSize: 11.5, fontWeight: '800', color: C.skyDark }}>MATCH CARDS · {matched.length}/{pairs.length}</Text>
+        </View>
+        <Text numberOfLines={2} style={{ fontSize: 14.5, fontWeight: '700', color: C.text, textAlign: 'center', lineHeight: 20 }}>{prompt}</Text>
+      </Card>
+      {/* Pixel-identical 3x2 or 4x2 grid filling the full screen height */}
+      <View style={{ flex: 1, gap }}>
+        {pairs.map((leftPair, rowIdx) => {
+          const rightIdx = rightOrder[rowIdx];
+          const rightPair = pairs[rightIdx];
+          const leftDone = matched.includes(rowIdx);
+          const leftActive = sel === rowIdx;
+          const rightDone = matched.includes(rightIdx);
+          return (
+            <View key={rowIdx} style={{ height: cardH, flexDirection: 'row', gap }}>
+              <Pressable
+                onPress={leftDone ? undefined : () => setSel(rowIdx)}
+                style={({ pressed }) => ({
+                  flex: 1, height: cardH, borderRadius: 18, paddingHorizontal: 12, paddingVertical: 8,
+                  alignItems: 'center', justifyContent: 'center', overflow: 'hidden',
+                  backgroundColor: leftDone ? C.greenBg : leftActive ? C.skySoft : '#fff',
+                  borderWidth: 2, borderColor: leftDone ? C.greenLine : leftActive ? C.skyDark : C.line,
+                  opacity: leftDone ? 0.55 : pressed ? 0.92 : 1, ...shadow,
+                })}
+              >
+                <Text numberOfLines={3} adjustsFontSizeToFit style={{ textAlign: 'center', fontSize: 14, fontWeight: '700', color: C.text, lineHeight: 19 }}>
+                  {leftPair.left}
+                </Text>
+              </Pressable>
+              <Pressable
+                onPress={rightDone ? undefined : () => pickRight(rightIdx)}
+                style={({ pressed }) => ({
+                  flex: 1, height: cardH, borderRadius: 18, paddingHorizontal: 12, paddingVertical: 8,
+                  alignItems: 'center', justifyContent: 'center', overflow: 'hidden',
+                  backgroundColor: rightDone ? C.greenBg : bad === rightIdx ? '#FFF1F2' : '#fff',
+                  borderWidth: 2, borderColor: rightDone ? C.greenLine : bad === rightIdx ? C.heart : C.line,
+                  opacity: rightDone ? 0.55 : pressed ? 0.92 : 1, ...shadow,
+                })}
+              >
+                <Text numberOfLines={2} adjustsFontSizeToFit style={{ textAlign: 'center', fontSize: 15.5, fontWeight: '800', color: C.text, lineHeight: 21 }}>
+                  {rightPair.right}
+                </Text>
+                {rightPair.rom ? (
+                  <Text numberOfLines={2} style={{ textAlign: 'center', fontSize: 11, color: C.skyDark, marginTop: 3 }}>
+                    {rightPair.rom}
+                  </Text>
+                ) : null}
+              </Pressable>
+            </View>
+          );
+        })}
+      </View>
+    </View>
+  );
+}
+
+function KDramaBlockBuilder({
+  prompt,
+  meaning,
+  answer,
+  extras,
+  result,
+  voice,
+  joiner,
+  nl,
+  locked,
+  onSubmit,
+}: {
+  prompt: string;
+  meaning: string;
+  answer: string[];
+  extras: string[];
+  result: string;
+  voice?: import('../googleTts').Voice;
+  joiner: string;
+  nl: 'id' | 'en';
+  locked: boolean;
+  onSubmit: (ok: boolean, correctText: string) => void;
+}) {
+  const pool = useMemo(() => shuffle([...answer, ...extras]), [answer, extras]);
+  const [chosen, setChosen] = useState<number[]>([]);
+
+  const check = () => {
+    const built = chosen.map((idx) => pool[idx]).join(joiner);
+    const expected = answer.join(joiner);
+    const ok = built === expected;
+    if (ok) sayKorean(result, { voice, zone: 'natural', rate: KDRAMA_SPEECH_RATE });
+    onSubmit(ok, result);
+  };
+
+  return (
+    <View style={{ flex: 1 }}>
+      <Card style={{ padding: 18, marginBottom: 14, alignItems: 'center' }}>
+        <View style={{ backgroundColor: C.skySoft, borderRadius: 10, paddingHorizontal: 10, paddingVertical: 4, marginBottom: 8 }}>
+          <Text style={{ fontSize: 11.5, fontWeight: '800', color: C.skyDark }}>BLOCK BUILDER</Text>
+        </View>
+        <Text style={{ fontSize: 14, fontWeight: '700', color: C.sub, textAlign: 'center' }}>{prompt}</Text>
+        <Text style={{ fontSize: 19, fontWeight: '800', color: C.text, textAlign: 'center', marginTop: 8 }}>{meaning}</Text>
+        <View style={{ marginTop: 10 }}>
+          <SpeakerBtn size={40} onPress={() => sayKorean(result, { voice, zone: 'natural', rate: KDRAMA_SPEECH_RATE })} />
+        </View>
+      </Card>
+
+      <View
+        style={{
+          minHeight: 74, borderRadius: 16, borderWidth: 2, borderColor: C.skyPastel,
+          backgroundColor: '#fff', padding: 12, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', marginBottom: 16,
+        }}
+      >
+        {chosen.length === 0 ? (
+          <Text style={{ color: C.muted, fontSize: 14 }}>
+            {nl === 'id' ? 'Ketuk blok di bawah untuk menyusun…' : 'Tap blocks below to assemble…'}
+          </Text>
+        ) : (
+          chosen.map((poolIdx, ci) => (
+            <Block
+              key={`${poolIdx}-${ci}`}
+              text={pool[poolIdx]}
+              onPress={locked ? undefined : () => setChosen(chosen.filter((_, j) => j !== ci))}
+            />
+          ))
+        )}
+      </View>
+
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center' }}>
+        {pool.map((tok, idx) => (
+          <Block
+            key={`${tok}-${idx}`}
+            text={tok}
+            used={chosen.includes(idx)}
+            onPress={locked ? undefined : () => { setChosen([...chosen, idx]); sayKorean(tok, { voice, zone: 'precise', rate: KDRAMA_SPEECH_RATE }); }}
+          />
+        ))}
+      </View>
+
+      {!locked ? (
+        <CTA
+          label={nl === 'id' ? 'Periksa Jawaban' : 'Check Answer'}
+          arrow={false}
+          disabled={chosen.length === 0}
+          onPress={check}
+          style={{ marginTop: 18 }}
+        />
+      ) : null}
+    </View>
   );
 }
 
@@ -372,6 +565,7 @@ function KDramaQuiz({ sc, onReview }: { sc: DramaScene; onReview: () => void }) 
   const [i, setI] = useState(0);
   const [wrong, setWrong] = useState(0);
   const [picked, setPicked] = useState<number | null>(null);
+  const [stepRes, setStepRes] = useState<{ ok: boolean; answer?: string } | null>(null);
 
   useLayoutEffect(() => { stopAllSpeech(); }, [i]);
 
@@ -380,15 +574,24 @@ function KDramaQuiz({ sc, onReview }: { sc: DramaScene; onReview: () => void }) 
   const ok = wrong <= KDRAMA_MAX_WRONG;
 
   const choose = (optIdx: number) => {
-    if (picked !== null) return;
+    if (picked !== null || !q || q.kind !== 'choice') return;
     setPicked(optIdx);
     const right = optIdx === q.answer;
     playSfx(right ? 'correct' : 'wrong', s.sound);
     if (!right) setWrong((w) => w + 1);
+    setStepRes({ ok: right, answer: q.options[q.answer].title });
+  };
+
+  const finishInteractive = (right: boolean, answer?: string) => {
+    if (stepRes) return;
+    playSfx(right ? 'correct' : 'wrong', s.sound);
+    if (!right) setWrong((w) => w + 1);
+    setStepRes({ ok: right, answer });
   };
 
   const next = () => {
     setPicked(null);
+    setStepRes(null);
     if (i + 1 < total) { setI(i + 1); return; }
     setI(total);
     playSfx(ok ? 'perfect' : 'fail', s.sound);
@@ -400,7 +603,7 @@ function KDramaQuiz({ sc, onReview }: { sc: DramaScene; onReview: () => void }) 
 
   const retry = () => {
     setItems(buildKDramaQuiz(sc, nl));
-    setI(0); setWrong(0); setPicked(null);
+    setI(0); setWrong(0); setPicked(null); setStepRes(null);
   };
 
   if (!q) {
@@ -447,12 +650,12 @@ function KDramaQuiz({ sc, onReview }: { sc: DramaScene; onReview: () => void }) 
     );
   }
 
-  const right = picked === q.answer;
+  const right = stepRes?.ok ?? false;
   return (
     <Screen>
       <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 22, paddingTop: 12 }}>
         <RoundIcon name="close" size={34} onPress={() => nav.reset({ name: 'tabs', tab: 'kdrama' })} />
-        <Progress value={(i + (picked !== null ? 1 : 0)) / total} style={{ flex: 1, marginLeft: 12 }} />
+        <Progress value={(i + (stepRes ? 1 : 0)) / total} style={{ flex: 1, marginLeft: 12 }} />
         <Text style={{ marginLeft: 10, color: ok ? C.sub : C.heart, fontWeight: '700', fontSize: 13 }}>
           ✕ {wrong}/{KDRAMA_MAX_WRONG}
         </Text>
@@ -460,32 +663,57 @@ function KDramaQuiz({ sc, onReview }: { sc: DramaScene; onReview: () => void }) 
       <Text style={{ textAlign: 'center', color: C.sub, fontSize: 13, marginTop: 8 }}>{i + 1}/{total}</Text>
 
       <ScrollView contentContainerStyle={{ flexGrow: 1, padding: 18 }}>
-        <Card style={{ padding: 22, marginBottom: 16, alignItems: 'center', justifyContent: 'center', minHeight: 165 }}>
-          <Text style={{ fontSize: 16.5, fontWeight: '700', color: C.text, textAlign: 'center', lineHeight: 24 }}>
-            {q.prompt[nl]}
-          </Text>
-          {q.ko ? <Text style={{ fontSize: 24, fontWeight: '800', color: C.skyDark, marginTop: 10, textAlign: 'center' }}>{q.ko}</Text> : null}
-          {q.rom ? <Text style={{ fontSize: 13, color: C.sub, marginTop: 3 }}>{q.rom}</Text> : null}
-          {q.audio ? (
-            <View style={{ marginTop: 12 }}>
-              <SpeakerBtn size={44} onPress={() => sayKorean(q.audio!, { voice: q.voice, zone: 'natural' })} />
-            </View>
-          ) : null}
-        </Card>
-
-        {q.options.map((o, idx) => (
-          <Option
-            key={idx}
-            n={idx + 1}
-            title={o.title}
-            sub={o.sub}
-            onPress={picked === null ? () => choose(idx) : undefined}
-            state={picked === null ? 'idle' : idx === q.answer ? 'correct' : idx === picked ? 'wrong' : 'dim'}
+        {q.kind === 'match' ? (
+          <KDramaMatchBoard
+            key={q.id}
+            pairs={q.pairs}
+            prompt={q.prompt[nl]}
+            onDone={(perfect) => finishInteractive(perfect)}
           />
-        ))}
+        ) : q.kind === 'build' ? (
+          <KDramaBlockBuilder
+            key={q.id}
+            prompt={q.prompt[nl]}
+            meaning={q.meaning[nl]}
+            answer={q.answer}
+            extras={q.extras}
+            result={q.result}
+            voice={q.voice}
+            joiner={q.joiner}
+            nl={nl}
+            locked={Boolean(stepRes)}
+            onSubmit={(isOk, correctText) => finishInteractive(isOk, correctText)}
+          />
+        ) : (
+          <>
+            <Card style={{ padding: 22, marginBottom: 16, alignItems: 'center', justifyContent: 'center', minHeight: 165 }}>
+              <Text style={{ fontSize: 16.5, fontWeight: '700', color: C.text, textAlign: 'center', lineHeight: 24 }}>
+                {q.prompt[nl]}
+              </Text>
+              {q.ko ? <Text style={{ fontSize: 24, fontWeight: '800', color: C.skyDark, marginTop: 10, textAlign: 'center' }}>{q.ko}</Text> : null}
+              {q.rom ? <Text style={{ fontSize: 13, color: C.sub, marginTop: 3 }}>{q.rom}</Text> : null}
+              {q.audio ? (
+                <View style={{ marginTop: 12 }}>
+                  <SpeakerBtn size={44} onPress={() => sayKorean(q.audio!, { voice: q.voice, zone: 'natural', rate: KDRAMA_SPEECH_RATE })} />
+                </View>
+              ) : null}
+            </Card>
+
+            {q.options.map((o, idx) => (
+              <Option
+                key={idx}
+                n={idx + 1}
+                title={o.title}
+                sub={o.sub}
+                onPress={picked === null ? () => choose(idx) : undefined}
+                state={picked === null ? 'idle' : idx === q.answer ? 'correct' : idx === picked ? 'wrong' : 'dim'}
+              />
+            ))}
+          </>
+        )}
       </ScrollView>
 
-      {picked !== null ? (
+      {stepRes ? (
         <View style={{ paddingHorizontal: 22, paddingBottom: 18, paddingTop: 6 }}>
           <View
             style={{
@@ -495,7 +723,9 @@ function KDramaQuiz({ sc, onReview }: { sc: DramaScene; onReview: () => void }) 
             }}
           >
             <Text style={{ color: right ? C.green : C.heart, fontWeight: '700', textAlign: 'center' }}>
-              {right ? (nl === 'id' ? 'Benar!' : 'Correct!') : `${nl === 'id' ? 'Jawaban: ' : 'Answer: '}${q.options[q.answer].title}`}
+              {right
+                ? (nl === 'id' ? 'Benar! Hebat!' : 'Great job!')
+                : `${nl === 'id' ? 'Jawaban: ' : 'Answer: '}${stepRes.answer ?? ''}`}
             </Text>
           </View>
           <CTA label={nl === 'id' ? 'Lanjutkan' : 'Continue'} arrow={false} onPress={next} />

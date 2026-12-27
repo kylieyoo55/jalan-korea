@@ -11,7 +11,7 @@ import { KDramaGroupScreen, KDramaSceneScreen, KDramaScreen } from './src/screen
 import { CheckpointScreen, CompleteScreen, LessonScreen, MockExamScreen, ReviewQuizScreen } from './src/screens/Lesson';
 import { LoginScreen } from './src/screens/Login';
 import { HomeScreen, ProfileScreen, ReviewScreen, TryoutScreen } from './src/screens/Main';
-import { LevelScreen, NativeScreen, TrackScreen } from './src/screens/Onboarding';
+import { LevelScreen, LevelTestScreen, NativeScreen, TrackScreen } from './src/screens/Onboarding';
 import { ParentReportScreen } from './src/screens/ParentReport';
 import { PricingScreen } from './src/screens/Pricing';
 import { StoreProvider, useStore } from './src/store';
@@ -88,6 +88,7 @@ function Router() {
     case 'native': screen = <NativeScreen />; break;
     case 'track': screen = <TrackScreen />; break;
     case 'level': screen = <LevelScreen />; break;
+    case 'levelTest': screen = <LevelTestScreen />; break;
     case 'hangul': screen = <HangulScreen />; break;
     case 'lesson': screen = <LessonScreen key={`${r.track}-${r.chapter}-${r.step}`} track={r.track} chapter={r.chapter} step={r.step} />; break;
     case 'checkpoint': screen = <CheckpointScreen key={r.checkpointId} checkpointId={r.checkpointId} />; break;

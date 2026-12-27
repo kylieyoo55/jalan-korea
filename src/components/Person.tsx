@@ -43,6 +43,7 @@ export function Person({ look, size, ring = '#fff', animate = true }: { look: Lo
       style={{
         ...full,
         backgroundColor: d.bg,
+        overflow: 'hidden',
         ...shadow,
         transform: [
           { scale: pop },
@@ -50,7 +51,7 @@ export function Person({ look, size, ring = '#fff', animate = true }: { look: Lo
         ],
       }}
     >
-      <Image source={d.picture} style={full} />
+      <Image source={d.picture} resizeMode="cover" style={full} />
       <View pointerEvents="none" style={[StyleSheet.absoluteFill, { borderRadius: size / 2, borderWidth: 2.5, borderColor: ring }]} />
     </Animated.View>
   );

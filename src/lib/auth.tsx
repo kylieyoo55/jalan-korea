@@ -176,8 +176,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return () => { alive = false; };
   }, [uid]);
 
+  const ADMIN_EMAILS = new Set(['kylieyoo55@gmail.com']);
   const devEmail = __DEV__ ? process.env.EXPO_PUBLIC_DEV_ADMIN_EMAIL : undefined;
-  const isAdmin = !!uid && (adminOf === uid || (!!devEmail && session?.user.email === devEmail));
+  const emailLower = session?.user.email?.toLowerCase();
+  const isAdmin = !!uid && (adminOf === uid || (!!emailLower && ADMIN_EMAILS.has(emailLower)) || (!!devEmail && session?.user.email === devEmail));
 
   const getIdToken = async () => {
     const u = firebaseAuth?.currentUser;

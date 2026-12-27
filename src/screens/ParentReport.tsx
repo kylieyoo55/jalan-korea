@@ -52,7 +52,7 @@ export function ParentReportScreen() {
             📊 {id ? 'Laporan Belajar Mingguan' : 'Weekly Parent Report'}
           </Text>
           <Text style={{ fontSize: 12.5, color: C.sub }}>
-            {displayName} · {TRACK_META[s.track].name[nl]} · Ch. {s.currentChapter[s.track]}/150
+            {displayName} · {TRACK_META[s.track].name[nl]}{isAdmin ? ` · Ch. ${s.currentChapter[s.track]}/150` : ''}
           </Text>
         </View>
         <Pressable onPress={onShare} style={{ backgroundColor: C.skySoft, borderRadius: 12, paddingHorizontal: 11, paddingVertical: 7 }}>

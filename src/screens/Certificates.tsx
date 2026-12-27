@@ -47,8 +47,8 @@ export function CertificatesScreen() {
                     {cert
                       ? `${cert.learnerName || name} · ${cert.score}% · ${cert.issuedAt.slice(0, 10)}`
                       : nl === 'id'
-                        ? 'Lulus Ujian Akhir Total Bab 150 untuk membuka sertifikat'
-                        : 'Pass the Chapter 150 Final Comprehensive Exam to unlock'}
+                        ? 'Lulus Ujian Akhir Total untuk membuka sertifikat'
+                        : 'Pass the Final Comprehensive Exam to unlock'}
                   </Text>
                 </View>
                 {cert ? (

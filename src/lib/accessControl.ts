@@ -166,12 +166,12 @@ export function paywallMessage(reason: PaywallReason | undefined, sub: Subscript
   switch (reason) {
     case 'node':
       return plan === 'free'
-        ? (id ? 'Bab 1 gratis 100%! Upgrade ke Pro untuk membuka seluruh 150 bab di jalurmu.' : 'Chapter 1 is 100% free! Upgrade to Pro to unlock all 150 chapters in your track.')
-        : (id ? 'Upgrade ke Plus untuk membuka semua 3 jalur (General 150 + TOPIK 150 + EPS-TOPIK 150)!' : 'Upgrade to Plus to unlock all 3 tracks (General 150 + TOPIK 150 + EPS-TOPIK 150)!');
+        ? (id ? 'Bab pertama gratis 100%! Upgrade ke Pro untuk membuka semua level di jalurmu.' : 'Starter is free! Upgrade to Pro to unlock every level in your track.')
+        : (id ? 'Upgrade ke Plus untuk membuka semua 3 jalur (General + TOPIK + EPS-TOPIK)!' : 'Upgrade to Plus to unlock all 3 tracks (General + TOPIK + EPS-TOPIK)!');
     case 'track':
       return id
-        ? 'Pro membuka 1 jalur penuh (150 bab). Upgrade ke Plus untuk membuka General + TOPIK + EPS-TOPIK sekaligus!'
-        : 'Pro includes 1 full 150-chapter track. Upgrade to Plus to unlock General + TOPIK + EPS-TOPIK together!';
+        ? 'Pro membuka 1 jalur penuh. Upgrade ke Plus untuk membuka General + TOPIK + EPS-TOPIK sekaligus!'
+        : 'Pro includes 1 full track. Upgrade to Plus to unlock General + TOPIK + EPS-TOPIK together!';
     case 'drama':
       return plan === 'free'
         ? (id ? 'Episode 1 setiap kategori K-Drama gratis! Pro membuka 5 ep/kategori, Plus membuka 100% semua episode.' : 'Episode #1 of every K-Drama category is free! Pro unlocks 5/category; Plus unlocks 100%!')
