@@ -41,7 +41,7 @@ export function DeviceFrame({ children }: { children: React.ReactNode }) {
   );
   return (
     <LayoutCtx.Provider value={layout}>
-      <View style={{ flex: 1, backgroundColor: hasGutters ? '#EDF4FA' : C.bg, alignItems: 'center' }}>
+      <View style={{ flex: 1, backgroundColor: hasGutters ? '#F2F7FC' : C.bg, alignItems: 'center' }}>
         <View
           style={{
             flex: 1,
@@ -49,7 +49,7 @@ export function DeviceFrame({ children }: { children: React.ReactNode }) {
             backgroundColor: C.bg,
             borderLeftWidth: hasGutters ? 1 : 0,
             borderRightWidth: hasGutters ? 1 : 0,
-            borderColor: '#E1EDF6',
+            borderColor: '#E7F0F8',
           }}
         >
           {children}

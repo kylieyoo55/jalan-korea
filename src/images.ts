@@ -1,8 +1,9 @@
 // Image asset registry for Jalan Korea v2.0 (measured pixel-exact aspect ratios).
 export const IMG = {
-  // User's exact Convenience Store Tiger + matching mascot pose suite
-  tiger_main: { src: require('../assets/img/tiger_main.png'), ar: 1.0 },
-  tiger_wave: { src: require('../assets/img/tiger_wave.png'), ar: 1.0 },
+  // User's exact Convenience Store Tiger + peeking card-topper + matching mascot pose suite
+  tiger_main: { src: require('../assets/img/tiger_main.png'), ar: 0.7688 },
+  tiger_wave: { src: require('../assets/img/tiger_wave.png'), ar: 0.7688 },
+  tiger_peek: { src: require('../assets/img/tiger_peek.png'), ar: 1.2396 },
   tiger_face: { src: require('../assets/img/tiger_face.png'), ar: 1.0 },
   tiger_study: { src: require('../assets/img/tiger_study.png'), ar: 0.9531 },
   tiger_listen: { src: require('../assets/img/tiger_listen.png'), ar: 1.0277 },

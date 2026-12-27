@@ -347,19 +347,19 @@ export function LessonScreen({ track, chapter, step }: { track: Track; chapter: 
 
       <ScrollView contentContainerStyle={{ flexGrow: 1, padding: 18 }}>
         {cur.k === 'flash' ? (
-          <View style={{ flex: 1, justifyContent: 'center', paddingTop: 12 }}>
-            {/* Convenience store tiger peeking cleanly right over the white card (exact user screenshot layout!) */}
-            <View style={{ alignItems: 'center', marginBottom: -14, zIndex: 3 }}>
-              <Mascot k="tiger_main" width={210} />
+          <View style={{ flex: 1, justifyContent: 'center', paddingTop: 6 }}>
+            {/* BIG Convenience Store Tiger peeking right over the white card (exact user reference!) */}
+            <View style={{ alignItems: 'center', marginBottom: -12, zIndex: 3 }}>
+              <Mascot k="tiger_peek" width={250} />
             </View>
-            <Card style={{ padding: 24, paddingTop: 26 }}>
+            <Card style={{ padding: 24, paddingTop: 24 }}>
               <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
                 <View style={{ backgroundColor: C.skySoft, borderRadius: 12, paddingHorizontal: 11, paddingVertical: 5 }}>
                   <Text style={{ fontSize: 11.5, fontWeight: '800', color: C.skyDark, letterSpacing: 0.4 }}>NEW WORD</Text>
                 </View>
                 <View style={{ flexDirection: 'row', gap: 8 }}>
-                  <SpeakerBtn size={42} onPress={() => sayKorean(cur.w.ko)} />
-                  <SpeakerBtn size={42} slow onPress={() => sayKorean(cur.w.ko, { rate: 0.65 })} />
+                  <SpeakerBtn size={44} onPress={() => sayKorean(cur.w.ko)} />
+                  <SpeakerBtn size={44} slow onPress={() => sayKorean(cur.w.ko, { rate: 0.65 })} />
                 </View>
               </View>
               <Text style={{ fontSize: 38, fontWeight: '800', color: C.text, marginTop: 14 }}>{cur.w.ko}</Text>
@@ -372,14 +372,17 @@ export function LessonScreen({ track, chapter, step }: { track: Track; chapter: 
           </View>
         ) : cur.k === 'wordQ' ? (
           <View style={{ flex: 1 }}>
-            <Card style={{ padding: 24, alignItems: 'center', marginBottom: 18, minHeight: 170, justifyContent: 'center' }}>
+            <View style={{ alignItems: 'center', marginBottom: -12, zIndex: 3 }}>
+              <Mascot k="tiger_peek" width={220} />
+            </View>
+            <Card style={{ padding: 22, alignItems: 'center', marginBottom: 16, minHeight: 155, justifyContent: 'center' }}>
               <Text style={{ fontSize: 13.5, color: C.sub, fontWeight: '600' }}>
                 {nl === 'id' ? 'Pilih arti yang tepat' : 'Pick the right meaning'}
               </Text>
               <Text style={{ fontSize: 34, fontWeight: '800', color: C.text, marginTop: 8 }}>{cur.w.ko}</Text>
               <Text style={{ fontSize: 14.5, color: C.skyDark, marginTop: 3 }}>{cur.w.rom}</Text>
               <View style={{ marginTop: 12 }}>
-                <SpeakerBtn size={40} onPress={() => sayKorean(cur.w.ko)} />
+                <SpeakerBtn size={42} onPress={() => sayKorean(cur.w.ko)} />
               </View>
             </Card>
             {cur.opts.map((o, idx) => (
@@ -394,11 +397,13 @@ export function LessonScreen({ track, chapter, step }: { track: Track; chapter: 
           </View>
         ) : cur.k === 'listenQ' ? (
           <View style={{ flex: 1 }}>
-            <Card style={{ padding: 22, alignItems: 'center', marginBottom: 18 }}>
-              <Mascot k="tiger_listen" width={118} />
-              <Text style={{ fontSize: 14.5, color: C.sub, fontWeight: '600', marginTop: 8, textAlign: 'center' }}>{tr('tapListen', nl)}</Text>
+            <View style={{ alignItems: 'center', marginBottom: -12, zIndex: 3 }}>
+              <Mascot k="tiger_listen" width={196} />
+            </View>
+            <Card style={{ padding: 22, alignItems: 'center', marginBottom: 16 }}>
+              <Text style={{ fontSize: 14.5, color: C.sub, fontWeight: '600', textAlign: 'center' }}>{tr('tapListen', nl)}</Text>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14, marginTop: 12 }}>
-                <BigRound icon="volume-high" size={66} onPress={() => sayKorean(cur.w.ko)} />
+                <BigRound icon="volume-high" size={68} onPress={() => sayKorean(cur.w.ko)} />
                 <SpeakerBtn size={44} slow onPress={() => sayKorean(cur.w.ko, { rate: 0.65 })} />
               </View>
             </Card>
@@ -464,7 +469,10 @@ export function LessonScreen({ track, chapter, step }: { track: Track; chapter: 
           </View>
         ) : cur.k === 'fill' ? (
           <View style={{ flex: 1 }}>
-            <Card style={{ padding: 22, alignItems: 'center', marginBottom: 18 }}>
+            <View style={{ alignItems: 'center', marginBottom: -12, zIndex: 3 }}>
+              <Mascot k="tiger_peek" width={220} />
+            </View>
+            <Card style={{ padding: 22, alignItems: 'center', marginBottom: 16 }}>
               <Text style={{ fontSize: 13.5, fontWeight: '700', color: C.skyDark }}>{tr('fillBlank', nl)}</Text>
               <Text style={{ fontSize: 22, fontWeight: '800', color: C.text, textAlign: 'center', marginTop: 10, lineHeight: 32 }}>
                 {ch.fill.sentence}
@@ -640,10 +648,13 @@ function AssessmentRunner({
       </View>
 
       <ScrollView contentContainerStyle={{ flexGrow: 1, padding: 18 }}>
-        <Text style={{ textAlign: 'center', color: C.sub, fontSize: 12.5, marginBottom: 8 }}>
+        <Text style={{ textAlign: 'center', color: C.sub, fontSize: 12.5, marginBottom: 4 }}>
           {i + 1}/{questions.length}
         </Text>
-        <Card style={{ padding: 22, alignItems: 'center', marginBottom: 16, minHeight: 160, justifyContent: 'center' }}>
+        <View style={{ alignItems: 'center', marginBottom: -12, zIndex: 3 }}>
+          <Mascot k={q.kind === 'listen' ? 'tiger_listen' : 'tiger_peek'} width={215} />
+        </View>
+        <Card style={{ padding: 22, alignItems: 'center', marginBottom: 16, minHeight: 150, justifyContent: 'center' }}>
           <Text style={{ fontSize: 16, fontWeight: '700', color: C.text, textAlign: 'center' }}>{q.prompt[nl]}</Text>
           {q.ko ? <Text style={{ fontSize: 30, fontWeight: '800', color: C.skyDark, marginTop: 10 }}>{q.ko}</Text> : null}
           {q.rom ? <Text style={{ fontSize: 13.5, color: C.sub, marginTop: 3 }}>{q.rom}</Text> : null}

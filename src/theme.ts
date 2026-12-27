@@ -1,54 +1,54 @@
-// Refined Milky Pastel Sky Blue palette for Jalan Korea v2.0 (matching Momoring's soft, airy, high-craft tone).
+// Ultra-soft, easy-on-the-eyes Powder Cloud Sky palette (exact Momoring softness & warmth, in gentle pastel sky).
 export const C = {
-  bg: '#F3F8FC',        // Whisper Ice Sky (airy, clean, soft on the eyes)
-  bgTop: '#FAFDFE',     // Almost white sky mist
-  bgBottom: '#E9F3FA',  // Gentle pastel sky wash
+  bg: '#F7FAFD',        // Warm airy cloud-white with a whisper of sky
+  bgTop: '#FCFDFE',     // Creamy white top
+  bgBottom: '#EEF5FC',  // Delicate pastel morning-sky mist
   card: '#FFFFFF',
-  ivory: '#FAFCFE',
-  line: '#E3EEF7',
-  lineSoft: '#EDF4FA',
-  text: '#26323F',      // Soft charcoal slate (matches Momoring's warm dark ink elegance)
-  sub: '#728191',
-  muted: '#9AA8B7',
-  // Refined milky pastel sky-blue accents (no harsh neon cyan!)
-  sky: '#7ABDE0',       // Soft pastel sky blue
-  skyPastel: '#A6D6EE', // Baby cloud sky
-  skyDark: '#4B95BE',   // Refined muted sky-blue for text, active tabs & icons
-  skySoft: '#EAF4FB',   // Delicate pastel sky chip fill
-  skyBubble: '#E0F0FA', // Chat reply bubble
+  ivory: '#FCFDFE',
+  line: '#E8F0F7',
+  lineSoft: '#F0F5FA',
+  text: '#2E333A',      // Warm soft charcoal (easy on the eyes, never harsh black)
+  sub: '#7B848E',
+  muted: '#A3ACB6',
+  // Luminous, gentle pastel powder-sky accents (same visual softness as Momoring's peach/coral)
+  sky: '#84C1EE',       // Soft powder sky
+  skyPastel: '#B8DDF8', // Airy baby sky
+  skyDark: '#5A9FD6',   // Gentle legible sky blue (active tabs, labels, links)
+  skySoft: '#EEF6FE',   // Whisper cloud-blue pill background
+  skyBubble: '#E6F3FD', // Soft chat bubble tint
   // Momoring semantic slot parity
-  accent: '#7ABDE0',
-  accentText: '#4B95BE',
-  accentSoft: '#EAF4FB',
-  flatCta: '#7ABDE0',
-  ctaFrom: '#90CBE9',
-  ctaTo: '#5DA6D0',
-  headerFrom: '#9CD2EC',
-  headerTo: '#72B7DC',
-  track: '#E3EEF6',
-  green: '#39B36A',
-  greenBg: '#EAF8EF',
-  greenLine: '#6CCB8F',
-  heart: '#EF5B6C',
-  orange: '#F0A24B',
-  dotOff: '#DCE8F2',
-  shadow: '#7BA3C2',
+  accent: '#84C1EE',
+  accentText: '#5A9FD6',
+  accentSoft: '#EEF6FE',
+  flatCta: '#84C1EE',
+  ctaFrom: '#94CBF4',
+  ctaTo: '#6EB3E8',
+  headerFrom: '#B7DDF8',
+  headerTo: '#8AC5F0',
+  track: '#E8F1F8',
+  green: '#45B874',
+  greenBg: '#ECF9F1',
+  greenLine: '#7DD39E',
+  heart: '#F26B7A',
+  orange: '#F4A950',
+  dotOff: '#E1EAF2',
+  shadow: '#9BBAD4',
 };
 
 export const R = { card: 20, chip: 10, btn: 28 };
 
 export const shadow = {
   shadowColor: C.shadow,
-  shadowOpacity: 0.11,
-  shadowRadius: 15,
+  shadowOpacity: 0.09,
+  shadowRadius: 16,
   shadowOffset: { width: 0, height: 6 },
   elevation: 3,
 };
 
 export const examChip: Record<string, { bg: string; fg: string }> = {
-  sky: { bg: '#E8F4FB', fg: '#4B95BE' },
-  indigo: { bg: '#ECEEFA', fg: '#5D6AC4' },
-  teal: { bg: '#E4F6F3', fg: '#358E83' },
-  amber: { bg: '#FEF4E0', fg: '#B98324' },
-  purple: { bg: '#F1ECFB', fg: '#7B5EC4' },
+  sky: { bg: '#EDF6FE', fg: '#5398D4' },
+  indigo: { bg: '#EFF1FC', fg: '#6874C8' },
+  teal: { bg: '#E7F7F4', fg: '#3E9A8E' },
+  amber: { bg: '#FEF6E4', fg: '#C28D2E' },
+  purple: { bg: '#F3EEFC', fg: '#8267C9' },
 };

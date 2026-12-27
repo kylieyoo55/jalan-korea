@@ -54,7 +54,7 @@ export function Stage({ height, pop, children }: { height: number; pop: number; 
   return (
     <View style={{ height }}>
       <LinearGradient
-        colors={['#EAF4FB', '#D9ECF8']}
+        colors={['#F2F8FE', '#E3F1FC']}
         style={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, borderTopLeftRadius: 20, borderTopRightRadius: 20 }}
       />
       <View style={{ position: 'absolute', left: 0, right: 0, bottom: 0, top: -pop, alignItems: 'center', justifyContent: 'flex-end' }}>

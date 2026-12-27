@@ -76,7 +76,10 @@ export function HangulScreen() {
           <Text style={{ fontSize: 13.5, color: C.sub, marginTop: 6, lineHeight: 20 }}>{grp.tip[nl]}</Text>
         </Card>
 
-        {/* Active large spotlight card */}
+        {/* Active large spotlight card with BIG peeking Convenience Store Tiger */}
+        <View style={{ alignItems: 'center', marginBottom: -12, zIndex: 3 }}>
+          <Mascot k="tiger_peek" width={230} />
+        </View>
         <Card style={{ padding: 22, alignItems: 'center', marginBottom: 16 }}>
           {item.name ? (
             <View style={{ backgroundColor: C.skySoft, borderRadius: 10, paddingHorizontal: 10, paddingVertical: 3, marginBottom: 6 }}>

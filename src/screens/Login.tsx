@@ -72,7 +72,7 @@ export function LoginScreen() {
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView contentContainerStyle={{ paddingBottom: 40 }} keyboardShouldPersistTaps="handled">
           <View onLayout={(e) => setHeroW(e.nativeEvent.layout.width)} style={{ height: heroH + ins.top, overflow: 'hidden' }}>
-            <LinearGradient colors={['#BAE6FD', '#E0F2FE', C.bg]} locations={[0, 0.62, 1]} style={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 }} />
+            <LinearGradient colors={['#DCEFFA', '#EFF7FD', C.bg]} locations={[0, 0.62, 1]} style={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 }} />
             <View style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: heroH - 8 }}>
               {heroW > 0 ? <CuteTiger k="tiger_wave" w={heroW} h={heroH - 8} /> : null}
             </View>

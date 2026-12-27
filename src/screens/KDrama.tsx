@@ -83,7 +83,7 @@ export function KDramaScreen() {
 
         {/* Peeking Convenience Store Tiger + Continue Next Episode Banner */}
         <View style={{ alignItems: 'center', marginTop: 8, marginBottom: -12, zIndex: 3 }}>
-          <Mascot k="tiger_main" width={150} />
+          <Mascot k="tiger_peek" width={200} />
         </View>
         <Tap onPress={() => nav.push({ name: 'kdramaScene', id: next.id })} style={{ marginBottom: 14 }}>
           <View style={[st.card, { paddingVertical: 13, paddingHorizontal: 16, flexDirection: 'row', alignItems: 'center', backgroundColor: C.sky }]}>

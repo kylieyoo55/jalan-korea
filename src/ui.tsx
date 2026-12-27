@@ -311,7 +311,7 @@ export function Progress({ value, height = 8, track = C.track, style }: { value:
   return (
     <View style={[{ height, borderRadius: height, backgroundColor: track, overflow: 'hidden' }, style]}>
       <Animated.View style={{ height, width: w.interpolate({ inputRange: [0, 1], outputRange: ['0%', '100%'] }) }}>
-        <LinearGradient colors={[C.skyPastel, C.skyDark]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={{ flex: 1, borderRadius: height }} />
+        <LinearGradient colors={['#A8D6F8', '#6EB3E8']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 0 }} style={{ flex: 1, borderRadius: height }} />
       </Animated.View>
     </View>
   );

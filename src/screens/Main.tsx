@@ -95,8 +95,8 @@ function TigerHop() {
     return () => loop.stop();
   }, [v]);
   return (
-    <Animated.View style={{ transform: [{ translateY: v.interpolate({ inputRange: [0, 1], outputRange: [0, -8] }) }] }}>
-      <Img k="tiger_hop" width={54} />
+    <Animated.View style={{ transform: [{ translateY: v.interpolate({ inputRange: [0, 1], outputRange: [0, -9] }) }] }}>
+      <Img k="tiger_hop" width={82} />
     </Animated.View>
   );
 }
@@ -123,8 +123,8 @@ function NodePulse({ on, children }: { on: boolean; children: React.ReactNode })
 }
 
 /* ---------- 5+1 Winding Pastel Blossom Macaron Roadmap ---------- */
-const ROW_H = 122;
-const MAP_TOP = 64;
+const ROW_H = 128;
+const MAP_TOP = 88;
 
 function ChapterRoadmap({
   done,
@@ -138,9 +138,11 @@ function ChapterRoadmap({
   onOpenStep: (stepIdx: number) => void;
 }) {
   const { s } = useStore();
+  const { width: winW } = useLayoutMode();
   const nl = s.nl;
-  const [w, setW] = useState(0);
-  const H = MAP_TOP + 6 * ROW_H + 22;
+  const [measuredW, setMeasuredW] = useState(0);
+  const w = measuredW || Math.max(320, winW - 24);
+  const H = MAP_TOP + 6 * ROW_H + 26;
   const activeIdx = Math.min(5, done);
   const pts = STEP_NAMES.map((_, i) => ({
     x: w * (i % 2 === 0 ? 0.3 : 0.7),
@@ -149,8 +151,11 @@ function ChapterRoadmap({
 
   return (
     <View
-      onLayout={(e) => setW(e.nativeEvent.layout.width)}
-      style={{ marginTop: 12, marginHorizontal: 10, height: H }}
+      onLayout={(e) => {
+        const nextW = Math.round(e.nativeEvent.layout.width);
+        if (nextW > 0 && nextW !== measuredW) setMeasuredW(nextW);
+      }}
+      style={{ marginTop: 14, marginHorizontal: 12, height: H }}
     >
       {/* Subtle floating white clouds matching user roadmap mockup */}
       <Ionicons name="cloud" size={64} color="rgba(255,255,255,0.85)" style={{ position: 'absolute', left: -6, top: 185 }} />
@@ -166,7 +171,7 @@ function ChapterRoadmap({
               <Path
                 key={i}
                 d={`M${p.x} ${p.y} C${mx} ${p.y} ${mx} ${q.y} ${q.x} ${q.y}`}
-                stroke={i < done ? '#7ABDE0' : '#D4E7F5'}
+                stroke={i < done ? '#8BC6F2' : '#DCECF8'}
                 strokeWidth={5}
                 strokeLinecap="round"
                 fill="none"
@@ -189,8 +194,8 @@ function ChapterRoadmap({
                 style={{ position: 'absolute', top: pts[i].y - 38, left: pts[i].x - 76, width: 152, alignItems: 'center' }}
               >
                 <NodePulse on={current}>
-                  <View style={{ opacity: locked ? 0.52 : 1, alignItems: 'center', justifyContent: 'center' }}>
-                    <Img k={ROAD_MACS[i]} width={isExam ? 84 : 78} />
+                  <View style={{ opacity: locked ? 0.56 : 1, alignItems: 'center', justifyContent: 'center' }}>
+                    <Img k={ROAD_MACS[i]} width={isExam ? 92 : 84} />
                     {isDone ? (
                       <Ionicons
                         name="checkmark-circle"
@@ -213,7 +218,7 @@ function ChapterRoadmap({
                 </NodePulse>
 
                 {current ? (
-                  <View pointerEvents="none" style={{ position: 'absolute', top: -48, left: (152 - 54) / 2 }}>
+                  <View pointerEvents="none" style={{ position: 'absolute', top: -72, left: (152 - 82) / 2 }}>
                     <TigerHop />
                   </View>
                 ) : null}
@@ -299,13 +304,13 @@ function ChapterStrip({ track }: { track: Track }) {
                 <View
                   style={{
                     width: 152, padding: 12, borderRadius: 16,
-                    backgroundColor: isCur ? C.skyDark : '#fff',
-                    borderWidth: 1.5, borderColor: isCur ? C.skyDark : isDone ? C.greenLine : C.line,
+                    backgroundColor: isCur ? C.sky : '#fff',
+                    borderWidth: 1.5, borderColor: isCur ? C.sky : isDone ? C.greenLine : C.line,
                     ...shadow,
                   }}
                 >
                   <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <Text style={{ fontSize: 12, fontWeight: '800', color: isCur ? '#E0F2FE' : C.skyDark }}>
+                    <Text style={{ fontSize: 12, fontWeight: '800', color: isCur ? '#F2F9FF' : C.skyDark }}>
                       {nl === 'id' ? `Bab ${num}` : `Chapter ${num}`}
                     </Text>
                     {isDone ? (
@@ -387,16 +392,16 @@ export function HomeScreen() {
   return (
     <View style={{ flex: 1, backgroundColor: C.bg }}>
       <ScrollView contentContainerStyle={{ paddingBottom: 28 }} showsVerticalScrollIndicator={false}>
-        {/* Pastel Sky Blue Hero Header with Waving Convenience Store Tiger */}
+        {/* Pastel Sky Blue Hero Header with BIG Convenience Store Tiger */}
         <LinearGradient colors={[C.headerFrom, C.headerTo]} style={{ paddingTop: ins.top, borderBottomLeftRadius: 28, borderBottomRightRadius: 28, overflow: 'hidden' }}>
-          <View onLayout={(e) => setHeroW(e.nativeEvent.layout.width)} style={{ width: '100%', height: isTablet ? 236 : 208 }}>
+          <View onLayout={(e) => setHeroW(e.nativeEvent.layout.width)} style={{ width: '100%', height: isTablet ? 268 : 232 }}>
             {heroW > 0 ? (
-              <View style={{ position: 'absolute', right: isTablet ? 22 : 12, bottom: -4 }}>
-                <HomeTiger space={heroW} />
+              <View style={{ position: 'absolute', right: isTablet ? 24 : 10, bottom: -8 }}>
+                <HomeTiger space={heroW} heroH={isTablet ? 268 : 232} />
               </View>
             ) : null}
           </View>
-          <LinearGradient colors={['rgba(114,183,220,0)', 'rgba(93,166,208,0.32)']} style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: 46 }} />
+          <LinearGradient colors={['rgba(138,197,240,0)', 'rgba(110,179,232,0.28)']} style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: 46 }} />
 
           {/* Top bar */}
           <View style={{ position: 'absolute', top: ins.top + 10, left: 16, right: 16, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -452,28 +457,17 @@ export function HomeScreen() {
           </Pressable>
         ) : null}
 
-        {/* Hangul Starter Lab quick card (Zone A precise audio) */}
-        <Tap onPress={() => nav.push({ name: 'hangul' })} style={{ marginHorizontal: 16, marginTop: 14 }}>
-          <Card style={{ padding: 13, flexDirection: 'row', alignItems: 'center' }}>
-            <View style={{ width: 44, height: 44, borderRadius: 14, backgroundColor: C.skySoft, alignItems: 'center', justifyContent: 'center', marginRight: 12 }}>
-              <Text style={{ fontSize: 21, fontWeight: '800', color: C.skyDark }}>가</Text>
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={{ fontSize: 15, fontWeight: '700', color: C.text }}>{tr('hangulLab', nl)}</Text>
-              <Text style={{ fontSize: 12.5, color: C.sub, marginTop: 1 }}>{tr('hangulLabSub', nl)}</Text>
-            </View>
-            <Ionicons name="chevron-forward" size={20} color={C.muted} />
-          </Card>
-        </Tap>
-
-        {/* Active Course & Chapter Card */}
+        {/* Active Course & Chapter Card (with quick Hangul Starter Lab pill) */}
         <Card style={{ marginHorizontal: 16, marginTop: 14, padding: 16 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center' }}>
             <View style={{ flex: 1 }}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                 <Text style={{ fontSize: 13, fontWeight: '800', color: C.skyDark }}>
                   {TRACK_META[track].name[nl]} · {nl === 'id' ? `Bab ${chNum}/150` : `Ch. ${chNum}/150`}
                 </Text>
+                <Pressable onPress={() => nav.push({ name: 'hangul' })} style={{ backgroundColor: C.skySoft, borderRadius: 8, paddingHorizontal: 8, paddingVertical: 2 }}>
+                  <Text style={{ fontSize: 11.5, fontWeight: '700', color: C.skyDark }}>가 {nl === 'id' ? 'Lab Hangul' : 'Hangul Lab'}</Text>
+                </Pressable>
               </View>
               <Text style={{ fontSize: 20, fontWeight: '800', color: C.text, marginTop: 3 }}>{ch.hook}</Text>
               <Text style={{ fontSize: 13.5, color: C.sub, marginTop: 2 }}>{ch.title[nl]}</Text>
