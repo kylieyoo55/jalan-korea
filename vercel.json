@@ -7,7 +7,7 @@
   "rewrites": [
     {
       "source": "/__/auth/:path*",
-      "destination": "https://momoring-app.firebaseapp.com/__/auth/:path*"
+      "destination": "https://jalan-korea-v2.firebaseapp.com/__/auth/:path*"
     },
     {
       "source": "/((?!api/|__/auth/).*)",

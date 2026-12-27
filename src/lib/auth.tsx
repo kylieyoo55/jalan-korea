@@ -1,5 +1,6 @@
-// Firebase Auth provider for Jalan Korea v2.0 (Google, Apple, Email/Password) + graceful local-only mode.
+// Firebase Auth provider for Jalan Korea v2.0 (Google on Web & Mobile, Apple, Email/Password) + graceful local-only mode.
 import * as AppleAuthentication from 'expo-apple-authentication';
+import * as Linking from 'expo-linking';
 import * as WebBrowser from 'expo-web-browser';
 import {
   GoogleAuthProvider,
@@ -21,6 +22,8 @@ import { Platform } from 'react-native';
 import { firebaseAuth, firebaseEnabled, firestoreDb } from './firebase';
 
 WebBrowser.maybeCompleteAuthSession();
+
+const DEFAULT_MOBILE_AUTH_URL = 'https://jalan-korea.vercel.app/api/mobile-auth';
 
 export type AppSession = {
   user: {
@@ -61,6 +64,50 @@ export function formatAuthError(e: unknown): string {
   return byCode[code] || err?.message || String(e);
 }
 
+function parseCallbackParams(url: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  const hashIdx = url.indexOf('#');
+  const queryIdx = url.indexOf('?');
+  const parts: string[] = [];
+  if (queryIdx >= 0) parts.push(url.slice(queryIdx + 1, hashIdx > queryIdx ? hashIdx : undefined));
+  if (hashIdx >= 0) parts.push(url.slice(hashIdx + 1));
+  for (const part of parts) {
+    const sp = new URLSearchParams(part);
+    sp.forEach((v, k) => { if (!(k in out)) out[k] = v; });
+  }
+  return out;
+}
+
+let lastHandledToken = '';
+let inFlightToken: { token: string; promise: Promise<boolean> } | null = null;
+
+async function completeMobileGoogleUrl(url: string): Promise<boolean> {
+  if (!url || (!url.startsWith('jalankorea://') && !url.startsWith('exp://'))) return false;
+  const params = parseCallbackParams(url);
+  if (params.error) {
+    const detail = params.error_description ? `${params.error_description} (${params.error})` : params.error;
+    throw new Error(`Google sign-in failed: ${detail}`);
+  }
+  const idToken = params.id_token;
+  if (!idToken) return false;
+  if (idToken === lastHandledToken) return true;
+  if (inFlightToken?.token === idToken) return inFlightToken.promise;
+
+  const promise = (async () => {
+    const cred = GoogleAuthProvider.credential(idToken);
+    await signInWithCredential(needAuth(), cred);
+    lastHandledToken = idToken;
+    return true;
+  })();
+
+  inFlightToken = { token: idToken, promise };
+  try {
+    return await promise;
+  } finally {
+    if (inFlightToken?.token === idToken) inFlightToken = null;
+  }
+}
+
 export async function signInWithGoogle() {
   const auth = needAuth();
   const provider = new GoogleAuthProvider();
@@ -77,6 +124,24 @@ export async function signInWithGoogle() {
       if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') return;
       throw new Error(formatAuthError(e));
     }
+    return;
+  }
+
+  const rawRedirect = Linking.createURL('auth');
+  const redirectUri = rawRedirect.startsWith('exp://') ? rawRedirect : 'jalankorea://auth';
+  const base = (process.env.EXPO_PUBLIC_MOBILE_AUTH_URL || DEFAULT_MOBILE_AUTH_URL).replace(/\/+$/, '');
+  const authUrl = `${base}?redirect=${encodeURIComponent(redirectUri)}`;
+  try {
+    const res = await WebBrowser.openAuthSessionAsync(authUrl, redirectUri);
+    if (res.type === 'cancel' || res.type === 'dismiss') return;
+    if (res.type === 'success' && res.url) {
+      const ok = await completeMobileGoogleUrl(res.url);
+      if (!ok) throw new Error('Missing Google sign-in token. Please try again.');
+      return;
+    }
+    throw new Error(`Google sign-in did not complete (${res.type}).`);
+  } catch (e) {
+    throw new Error(formatAuthError(e));
   }
 }
 
@@ -164,6 +229,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (!firebaseAuth || Platform.OS !== 'web') return;
     getRedirectResult(firebaseAuth).catch((e) => setAuthError(formatAuthError(e)));
+  }, []);
+
+  useEffect(() => {
+    if (!firebaseAuth || Platform.OS === 'web') return;
+    const handle = (url: string | null) => {
+      if (!url || (!url.startsWith('jalankorea://') && !url.startsWith('exp://'))) return;
+      completeMobileGoogleUrl(url).catch((e) => setAuthError(formatAuthError(e)));
+    };
+    Linking.getInitialURL().then(handle).catch(() => {});
+    const sub = Linking.addEventListener('url', ({ url }) => handle(url));
+    return () => sub.remove();
   }, []);
 
   const uid = session?.user.id;

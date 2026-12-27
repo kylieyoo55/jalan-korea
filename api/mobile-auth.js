@@ -1,9 +1,7 @@
-// Vercel Serverless OAuth bridge for Jalan Korea native APK/mobile Google Sign-In (identical to Momoring).
+// Vercel Serverless OAuth bridge for Jalan Korea native APK/mobile Google Sign-In.
 import crypto from 'crypto';
 
-const DEFAULT_CLIENT_ID =
-  process.env.GOOGLE_OAUTH_CLIENT_ID ||
-  '845986463320-o39720bs1plcu9cqabvb9nfsmrvc1fss.apps.googleusercontent.com';
+const DEFAULT_CLIENT_ID = process.env.GOOGLE_OAUTH_CLIENT_ID || '';
 
 const ALLOWED_SCHEMES = ['jalankorea://', 'exp://'];
 
@@ -52,6 +50,10 @@ export default async function handler(req, res) {
   if (typeof redirect === 'string' && redirect.length > 0) {
     if (!isAllowedRedirect(redirect)) {
       res.status(400).json({ error: 'Invalid redirect scheme. Expected jalankorea:// or exp://.' });
+      return;
+    }
+    if (!DEFAULT_CLIENT_ID) {
+      res.status(503).json({ error: 'GOOGLE_OAUTH_CLIENT_ID is not configured on Vercel for jalan-korea-v2.' });
       return;
     }
     const nonce = crypto.randomBytes(16).toString('hex');

@@ -124,29 +124,75 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [s, setS] = useState<State>(initial);
   const [ready, setReady] = useState(false);
   const userId = useRef<string | null>(null);
+  const local = useRef<State | null>(null);
   const pending = useRef<{ id: string; state: State } | null>(null);
   const { session } = useAuth();
   const uid = session?.user.id ?? null;
 
   useEffect(() => {
     AsyncStorage.getItem(KEY)
-      .then((raw) => { if (raw) setS(mergeState(JSON.parse(raw))); })
+      .then((raw) => {
+        if (raw) {
+          const parsed = mergeState(JSON.parse(raw));
+          local.current = parsed;
+          setS(parsed);
+        }
+      })
       .catch(() => {})
       .finally(() => setReady(true));
   }, []);
 
   useEffect(() => {
-    if (!ready || !uid || !firestoreDb || userId.current === uid) return;
+    if (!ready) return;
+    if (!uid) {
+      if (userId.current) {
+        userId.current = null;
+        setS(initial);
+      }
+      return;
+    }
+    if (!firestoreDb || userId.current === uid) return;
     const db = firestoreDb;
     (async () => {
       try {
         const ref = doc(db, 'jalankorea_progress', uid);
         const snap = await getDoc(ref);
-        if (snap.exists() && snap.data().state) {
-          setS(mergeState(snap.data().state as Partial<State>));
+        let nextState: State | null = snap.exists() && snap.data().state
+          ? mergeState(snap.data().state as Partial<State>)
+          : null;
+        if (!nextState) {
+          const seed = local.current ?? initial;
+          const payload = JSON.stringify(seed);
+          if (payload.length <= 240_000) {
+            await setDoc(ref, { state: JSON.parse(payload), updatedAt: new Date().toISOString() });
+          }
+          nextState = seed;
         }
+        // Sync server-managed subscription profile from Firestore `jalankorea_profiles/{uid}`
+        try {
+          const profSnap = await getDoc(doc(db, 'jalankorea_profiles', uid));
+          if (profSnap.exists()) {
+            const p = profSnap.data() as Partial<SubscriptionState>;
+            nextState = {
+              ...nextState,
+              sub: {
+                ...nextState.sub,
+                planType: p.planType ?? nextState.sub.planType,
+                pricingTier: p.pricingTier ?? nextState.sub.pricingTier,
+                activeTrack: p.activeTrack ?? nextState.sub.activeTrack,
+                trialStartedAt: p.trialStartedAt ?? nextState.sub.trialStartedAt,
+                trialEndsAt: p.trialEndsAt ?? nextState.sub.trialEndsAt,
+                stripeCustomerId: p.stripeCustomerId ?? nextState.sub.stripeCustomerId,
+                subscriptionStatus: p.subscriptionStatus ?? nextState.sub.subscriptionStatus,
+              },
+            };
+          }
+        } catch { /* profile doc may not exist yet */ }
+        if (nextState) setS(nextState);
         userId.current = uid;
-      } catch { /* offline or rules pending */ }
+      } catch (e) {
+        console.warn('[firestore] sync failed:', (e as Error).message);
+      }
     })();
   }, [uid, ready]);
 
@@ -160,11 +206,12 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     setDoc(doc(db, 'jalankorea_progress', p.id), {
       state: JSON.parse(payload),
       updatedAt: new Date().toISOString(),
-    }).catch(() => {});
+    }).catch((e) => console.warn('[firestore] save failed:', (e as Error).message));
   };
 
   useEffect(() => {
     if (!ready) return;
+    local.current = s;
     AsyncStorage.setItem(KEY, JSON.stringify(s)).catch(() => {});
     if (!firestoreDb || !userId.current) return;
     pending.current = { id: userId.current, state: s };
