@@ -9,9 +9,37 @@ import importedData from './chapters/imported.json';
 import generalUpper from './chapters/general_upper.json';
 import topikUpper from './chapters/topik_upper.json';
 import epsUpper from './chapters/eps_upper.json';
+import vocabPoolRaw from './vocabPool.json';
 import { romanizeKorean } from '../lib/romanize';
 import { shuffle, shuffleOptions } from '../lib/shuffle';
 import type { Chapter, Checkpoint, G, Track, Word } from '../types';
+
+type PoolEntry = {
+  id: string;
+  ko: string;
+  rom: string;
+  idM: string;
+  enM: string;
+  exKo: string;
+  exId: string;
+  exEn: string;
+  step: number;
+};
+
+const VOCAB_POOL = vocabPoolRaw as PoolEntry[];
+const POOL_BY_KO = new Map<string, PoolEntry>();
+for (const entry of VOCAB_POOL) {
+  if (!POOL_BY_KO.has(entry.ko)) POOL_BY_KO.set(entry.ko, entry);
+}
+
+const STANDARD_STEP_SUBS: G[] = [
+  { id: '5 kata + cocokkan', en: '5 words + match' },
+  { id: '+5 kata + O/X & kalimat', en: '+5 words + O/X & cloze' },
+  { id: '10 kata + tata bahasa', en: '10-word mix + grammar' },
+  { id: 'Dialog + susun blok', en: 'Dialogue + build blocks' },
+  { id: 'Rolplay & dengar-susun', en: 'Roleplay + listen-build' },
+  { id: '10 tantangan akhir', en: '10-skill boss test' },
+];
 
 export const TOTAL_CHAPTERS = 150;
 
@@ -73,7 +101,7 @@ export function stepLabelFor(chapterNum: number, stepIdx: number, nl: 'id' | 'en
 export function stepSubFor(chapterNum: number, stepIdx: number, nl: 'id' | 'en'): string {
   if (chapterNum === 1) return HANGUL_CH1_STEP_SUBS[stepIdx]?.[nl] ?? '';
   if (chapterNum === 2) return HANGUL_CH2_STEP_SUBS[stepIdx]?.[nl] ?? '';
-  return '';
+  return STANDARD_STEP_SUBS[stepIdx]?.[nl] ?? '';
 }
 
 export type TrackLevel = {
@@ -418,6 +446,55 @@ function buildGentleChapter3(track: Track): Chapter {
 /** O(1) cached loader for all 450 authentic chapters (150 x 3 tracks). */
 const chapterCache = new Map<string, Chapter>();
 
+/**
+ * Enriches every chapter (Ch. 3..150) from 6 core words -> 10 words (5 for Word Pack 1 + 5 for Word Pack 2),
+ * attaching real Korean example sentences (`ex`) from vocabPool.json / chapter dialogue so exercises stay rich and varied.
+ */
+function expandToTenWords(chapter: Chapter): Chapter {
+  if (chapter.num <= 2) return chapter;
+  const seen = new Set<string>();
+  const words: Word[] = chapter.words.map((w) => {
+    seen.add(w.ko);
+    if (w.ex) return w;
+    const hit = POOL_BY_KO.get(w.ko);
+    if (hit?.exKo) {
+      return { ...w, ex: { ko: hit.exKo, rom: romanizeKorean(hit.exKo), m: { id: hit.exId, en: hit.exEn } } };
+    }
+    const dlgHit = chapter.dialogue.find((d) => d.ko.includes(w.ko.replace(/[.?!]$/, '')));
+    if (dlgHit) {
+      return { ...w, ex: { ko: dlgHit.ko, rom: dlgHit.rom, m: dlgHit.m } };
+    }
+    return w;
+  });
+
+  if (words.length < 10 && VOCAB_POOL.length > 0) {
+    const trackOffset = chapter.track === 'general' ? 0 : chapter.track === 'topik' ? 19 : 37;
+    const progress = (chapter.num - 3) / Math.max(1, TOTAL_CHAPTERS - 3);
+    const startIdx = Math.floor(progress * (VOCAB_POOL.length - 12)) + trackOffset;
+    let cursor = ((startIdx % VOCAB_POOL.length) + VOCAB_POOL.length) % VOCAB_POOL.length;
+    let guard = 0;
+    while (words.length < 10 && guard < VOCAB_POOL.length) {
+      const cand = VOCAB_POOL[cursor];
+      cursor = (cursor + 1) % VOCAB_POOL.length;
+      guard++;
+      if (!cand || seen.has(cand.ko)) continue;
+      seen.add(cand.ko);
+      const idx = words.length;
+      words.push({
+        id: `${chapter.track}_c${chapter.num}_w${idx}`,
+        ko: cand.ko,
+        rom: cand.rom || romanizeKorean(cand.ko),
+        m: { id: cand.idM, en: cand.enM },
+        pos: { id: 'kosakata', en: 'vocab' },
+        ex: cand.exKo
+          ? { ko: cand.exKo, rom: romanizeKorean(cand.exKo), m: { id: cand.exId, en: cand.exEn } }
+          : undefined,
+      });
+    }
+  }
+  return { ...chapter, words };
+}
+
 export function getChapter(track: Track, num: number): Chapter {
   const chNum = Math.max(1, Math.min(TOTAL_CHAPTERS, Math.floor(num)));
   const cacheKey = `${track}:${chNum}`;
@@ -428,10 +505,10 @@ export function getChapter(track: Track, num: number): Chapter {
   if (chNum === 1 || chNum === 2) {
     chapter = buildHangulMetaChapter(track, chNum);
   } else if (chNum === 3) {
-    chapter = buildGentleChapter3(track);
+    chapter = expandToTenWords(buildGentleChapter3(track));
   } else {
     const raw = CURATED_MAPS[track].get(chNum) ?? CURATED_MAPS[track].get(4)!;
-    chapter = hydrateChapter(track, raw);
+    chapter = expandToTenWords(hydrateChapter(track, raw));
   }
 
   chapterCache.set(cacheKey, chapter);

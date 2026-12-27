@@ -17,6 +17,8 @@ export type Word = {
   rom: string;
   m: G;
   pos: G;
+  /** Optional real-life Korean example sentence for richer learning & context quizzes */
+  ex?: { ko: string; rom: string; m: G };
 };
 
 export type DialogueLine = {
@@ -56,7 +58,7 @@ export type Chapter = {
   band: number; // 0..4 (Starter, Elementary, Pre-Int, Intermediate, Advanced)
   hook: string; // Korean headline
   title: G;
-  words: Word[]; // 6 words per chapter
+  words: Word[]; // 10 words per chapter (Ch.3-150): 5 in Word Pack 1 + 5 in Word Pack 2
   dialogue: DialogueLine[]; // 3-4 turn dialogue (Panda + Tiger)
   dialogueQ: { q: G; answer: string; distractors: string[] };
   builds: BuildItem[]; // 2 sentence builder items
@@ -121,12 +123,12 @@ export type Certificate = {
 };
 
 export const STEP_NAMES: G[] = [
-  { id: 'Kosakata', en: 'New Words' },
-  { id: 'Dengar', en: 'Listening' },
-  { id: 'Dialog', en: 'Dialogue' },
-  { id: 'Kalimat', en: 'Builder' },
-  { id: 'Bicara', en: 'Speaking' },
-  { id: 'Ujian Bab ★', en: 'Chapter Test ★' },
+  { id: 'Kosakata 1', en: 'Word Pack 1' },
+  { id: 'Kosakata 2', en: 'Word Pack 2' },
+  { id: 'Kuis Seru', en: 'Quiz Arcade' },
+  { id: 'Dialog & Susun', en: 'Dialogue & Build' },
+  { id: 'Bicara & Peran', en: 'Roleplay & Speak' },
+  { id: 'Ujian Bab ★', en: 'Chapter Boss ★' },
 ];
 
 export const TRACK_META: Record<Track, { name: G; badge: string; desc: G; color: string; chapters: number }> = {

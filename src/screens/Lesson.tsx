@@ -19,7 +19,7 @@ import { useNav } from '../nav';
 import { playSfx, preloadSfx } from '../sfx';
 import { useDisplayName, useStore } from '../store';
 import { C, shadow } from '../theme';
-import { STEP_NAMES, TRACK_META, type Chapter, type Track, type Word } from '../types';
+import { STEP_NAMES, TRACK_META, type BuildItem, type Chapter, type DialogueLine, type G, type Track, type Word } from '../types';
 import {
   BigRound,
   Block,
@@ -148,10 +148,10 @@ function MatchPairs({ words, nl, onComplete }: { words: Word[]; nl: 'id' | 'en';
 
 /* ---------- Sentence Builder Exercise (Step 4) ---------- */
 function SentenceBuilder({
-  prompt, answer, extras, rom, nl, locked, onSubmit, audio, zone = 'natural',
+  prompt, answer, extras, rom, nl, locked, onSubmit, audio, zone = 'natural', noRom = false, badge,
 }: {
   prompt: string; answer: string[]; extras: string[]; rom: string; nl: 'id' | 'en'; locked: boolean; onSubmit: (ok: boolean) => void;
-  audio?: string; zone?: 'auto' | 'precise' | 'natural';
+  audio?: string; zone?: 'auto' | 'precise' | 'natural'; noRom?: boolean; badge?: string;
 }) {
   const tokens = useMemo(() => shuffle([...answer, ...extras]), [answer, extras]);
   const [chosen, setChosen] = useState<number[]>([]);
@@ -163,10 +163,12 @@ function SentenceBuilder({
 
   return (
     <View style={{ flex: 1 }}>
-      <Text style={{ fontSize: 15, fontWeight: '700', color: C.text, textAlign: 'center', marginBottom: 10 }}>{tr('translate', nl)}</Text>
+      <Text style={{ fontSize: 15, fontWeight: '700', color: C.text, textAlign: 'center', marginBottom: 10 }}>
+        {badge ?? tr('translate', nl)}
+      </Text>
       <Card style={{ padding: 18, marginBottom: 16, alignItems: 'center' }}>
         <Text style={{ fontSize: 18, fontWeight: '700', color: C.text, textAlign: 'center' }}>{prompt}</Text>
-        <Text style={{ fontSize: 12.5, color: C.skyDark, marginTop: 4, textAlign: 'center' }}>{rom}</Text>
+        {!noRom && rom ? <Text style={{ fontSize: 12.5, color: C.skyDark, marginTop: 4, textAlign: 'center' }}>{rom}</Text> : null}
         {fullAudio ? (
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 12 }}>
             <SpeakerBtn size={42} onPress={() => sayKorean(fullAudio, { zone })} />
@@ -214,61 +216,248 @@ function SentenceBuilder({
   );
 }
 
-/* ---------- 5+1 Chapter Lesson Screen ---------- */
+/* ---------- 5+1 Chapter Lesson Screen (10-Word Progressive Arc + 10 Exercise Types) ---------- */
 type StepItem =
-  | { k: 'flash'; w: Word }
+  | { k: 'flash'; w: Word; packLabel?: string }
   | { k: 'wordQ'; w: Word; opts: Word[]; ans: number }
+  | { k: 'reverseQ'; w: Word; opts: Word[]; ans: number }
   | { k: 'listenQ'; w: Word; opts: Word[]; ans: number }
-  | { k: 'match' }
+  | { k: 'listenMeaningQ'; audio: string; rom: string; answerText: G; opts: G[]; ans: number; wordId?: string }
+  | { k: 'trueFalseQ'; ko: string; rom: string; audio: string; shownMeaning: G; realMeaning: G; isTrue: boolean; wordId?: string }
+  | { k: 'contextFillQ'; sentence: string; m: G; opts: string[]; ans: number; answer: string; audio: string; wordId?: string }
+  | { k: 'match'; words: Word[] }
   | { k: 'dialogue' }
+  | { k: 'dialogueReplyQ'; partner: DialogueLine; opts: string[]; ans: number; answerKo: string; answerM: G }
   | { k: 'fill' }
   | { k: 'grammar' }
-  | { k: 'build'; idx: number }
+  | { k: 'build'; item: BuildItem; noRom?: boolean; badge?: G }
+  | { k: 'roleplay'; partner: DialogueLine; reply: DialogueLine }
   | { k: 'speak'; idx: number };
+
+/** Turns an actual Panda/Tiger dialogue sentence into a clean 3–6 block SentenceBuilder item. */
+function buildFromDialogueLine(line: DialogueLine, ch: Chapter): BuildItem | null {
+  const rawTokens = line.ko.trim().split(/\s+/).filter(Boolean);
+  if (rawTokens.length < 2) return null;
+  let answer = rawTokens;
+  if (rawTokens.length > 6) {
+    // Group adjacent short words so the block tray stays 4–6 clean, fun chunks
+    const grouped: string[] = [];
+    for (let k = 0; k < rawTokens.length; k += 2) {
+      grouped.push(rawTokens[k + 1] ? `${rawTokens[k]} ${rawTokens[k + 1]}` : rawTokens[k]);
+    }
+    answer = grouped;
+  }
+  const inLine = new Set(answer);
+  const extras = shuffle(ch.words.map((w) => w.ko).filter((ko) => !inLine.has(ko) && !line.ko.includes(ko))).slice(0, 2);
+  return {
+    prompt: line.m,
+    answer,
+    extras,
+    rom: line.rom,
+  };
+}
 
 function buildStepItems(ch: Chapter, step: number): StepItem[] {
   const ws = ch.words;
-  const makeWordQ = (w: Word, kind: 'wordQ' | 'listenQ'): StepItem => {
+  const pickWord = (idx: number) => ws[idx % ws.length];
+  const setA = ws.slice(0, Math.min(5, ws.length));
+  const setB = ws.length > 5 ? ws.slice(5, 10) : ws.slice(0, Math.min(5, ws.length));
+
+  const makeWordQ = (w: Word, kind: 'wordQ' | 'listenQ' | 'reverseQ'): StepItem => {
     const others = shuffle(ws.filter((x) => x.ko !== w.ko)).slice(0, 3);
     const sh = shuffleOptions([w, ...others], 0);
     return { k: kind, w, opts: sh.options, ans: sh.answer };
   };
 
+  const makeListenMeaningQ = (w: Word): StepItem => {
+    const useEx = Boolean(w.ex?.ko);
+    const answerText = useEx ? w.ex!.m : w.m;
+    const poolDistractors = shuffle(ws.filter((x) => x.ko !== w.ko))
+      .slice(0, 3)
+      .map((x) => (useEx && x.ex ? x.ex.m : x.m));
+    const sh = shuffleOptions([answerText, ...poolDistractors], 0);
+    return {
+      k: 'listenMeaningQ',
+      audio: useEx ? w.ex!.ko : w.ko,
+      rom: useEx ? w.ex!.rom : w.rom,
+      answerText,
+      opts: sh.options,
+      ans: sh.answer,
+      wordId: w.id,
+    };
+  };
+
+  const makeTrueFalseQ = (w: Word, wantTrue: boolean): StepItem => {
+    const other = shuffle(ws.filter((x) => x.ko !== w.ko))[0] ?? w;
+    const useEx = Boolean(w.ex?.ko) && wantTrue;
+    return {
+      k: 'trueFalseQ',
+      ko: useEx ? w.ex!.ko : w.ko,
+      rom: useEx ? w.ex!.rom : w.rom,
+      audio: useEx ? w.ex!.ko : w.ko,
+      shownMeaning: wantTrue ? (useEx ? w.ex!.m : w.m) : other.m,
+      realMeaning: useEx ? w.ex!.m : w.m,
+      isTrue: wantTrue,
+      wordId: w.id,
+    };
+  };
+
+  const makeContextFillQ = (candidates: Word[], fallbackWord: Word): StepItem => {
+    for (const w of candidates) {
+      const clean = w.ko.replace(/[?.!~]+$/g, '');
+      if (w.ex?.ko && clean.length >= 1 && w.ex.ko.includes(clean)) {
+        const blanked = w.ex.ko.replace(clean, '___');
+        const dist = shuffle(ws.filter((x) => x.ko !== w.ko).map((x) => x.ko.replace(/[?.!~]+$/g, ''))).slice(0, 3);
+        const sh = shuffleOptions([clean, ...dist], 0);
+        return {
+          k: 'contextFillQ',
+          sentence: blanked,
+          m: w.ex.m,
+          opts: sh.options,
+          ans: sh.answer,
+          answer: clean,
+          audio: w.ex.ko,
+          wordId: w.id,
+        };
+      }
+    }
+    return makeWordQ(fallbackWord, 'reverseQ');
+  };
+
+  const makeDialogueReplyQ = (): StepItem | null => {
+    const lines = ch.dialogue;
+    if (lines.length < 2) return null;
+    const partner = lines[0];
+    const reply = lines[1];
+    const distractorPool: string[] = [];
+    for (const d of lines.slice(2)) if (d.ko !== reply.ko && d.ko !== partner.ko) distractorPool.push(d.ko);
+    if (ch.grammar.example.ko !== reply.ko && ch.grammar.example.ko !== partner.ko) distractorPool.push(ch.grammar.example.ko);
+    for (const w of ws) {
+      if (w.ex?.ko && w.ex.ko !== reply.ko && w.ex.ko !== partner.ko && !distractorPool.includes(w.ex.ko)) {
+        distractorPool.push(w.ex.ko);
+      }
+    }
+    const dist = shuffle(distractorPool).slice(0, 3);
+    if (dist.length < 2) return null;
+    const sh = shuffleOptions([reply.ko, ...dist], 0);
+    return {
+      k: 'dialogueReplyQ',
+      partner,
+      opts: sh.options,
+      ans: sh.answer,
+      answerKo: reply.ko,
+      answerM: reply.m,
+    };
+  };
+
+  const dlgBuilds = ch.dialogue
+    .map((line) => buildFromDialogueLine(line, ch))
+    .filter((b): b is BuildItem => b !== null);
+
   switch (step) {
-    case 0: // Step 1: New Words (6 flashcards + 4 quizzes)
+    case 0: // Step 1: Word Pack 1 (Words 1–5) + Reverse Recall + Match
       return [
-        { k: 'flash', w: ws[0] }, { k: 'flash', w: ws[1] }, { k: 'flash', w: ws[2] },
-        makeWordQ(ws[0], 'wordQ'), makeWordQ(ws[2], 'wordQ'),
-        { k: 'flash', w: ws[3] }, { k: 'flash', w: ws[4] }, { k: 'flash', w: ws[5] },
-        makeWordQ(ws[3], 'wordQ'), makeWordQ(ws[5], 'wordQ'),
+        { k: 'flash', w: pickWord(0), packLabel: 'PACK 1 · 1/5' },
+        { k: 'flash', w: pickWord(1), packLabel: 'PACK 1 · 2/5' },
+        { k: 'flash', w: pickWord(2), packLabel: 'PACK 1 · 3/5' },
+        makeWordQ(pickWord(0), 'wordQ'),
+        makeWordQ(pickWord(1), 'reverseQ'),
+        { k: 'flash', w: pickWord(3), packLabel: 'PACK 1 · 4/5' },
+        { k: 'flash', w: pickWord(4), packLabel: 'PACK 1 · 5/5' },
+        makeWordQ(pickWord(3), 'reverseQ'),
+        { k: 'match', words: shuffle(setA).slice(0, 4) },
       ];
-    case 1: // Step 2: Listening & Review
+
+    case 1: // Step 2: Word Pack 2 (NEW Words 6–10) + Listening + O/X + Context Fill + Match
       return [
-        makeWordQ(ws[0], 'listenQ'),
-        makeWordQ(ws[1], 'listenQ'),
-        makeWordQ(ws[3], 'listenQ'),
-        makeWordQ(ws[4], 'wordQ'),
-        { k: 'match' },
+        { k: 'flash', w: pickWord(5), packLabel: 'PACK 2 · 1/5' },
+        { k: 'flash', w: pickWord(6), packLabel: 'PACK 2 · 2/5' },
+        { k: 'flash', w: pickWord(7), packLabel: 'PACK 2 · 3/5' },
+        makeWordQ(pickWord(5), 'listenQ'),
+        makeTrueFalseQ(pickWord(6), false),
+        { k: 'flash', w: pickWord(8), packLabel: 'PACK 2 · 4/5' },
+        { k: 'flash', w: pickWord(9), packLabel: 'PACK 2 · 5/5' },
+        makeContextFillQ([pickWord(7), pickWord(8), pickWord(9), ...ws], pickWord(8)),
+        { k: 'match', words: shuffle(setB).slice(0, 4) },
       ];
-    case 2: // Step 3: Situation Dialogue (Panda + Tiger) & Fill Blank
-      return [{ k: 'dialogue' }, { k: 'fill' }];
-    case 3: // Step 4: Grammar & Sentence Builder
-      return [{ k: 'grammar' }, { k: 'build', idx: 0 }, { k: 'build', idx: 1 }];
-    case 4: // Step 5: AI Speaking & Shadowing
-      return [{ k: 'speak', idx: 0 }, { k: 'speak', idx: 1 }];
-    default: // Step 6: Chapter Test ★ (10 mixed items)
-      return shuffle([
-        makeWordQ(ws[0], 'listenQ'),
-        makeWordQ(ws[1], 'wordQ'),
-        makeWordQ(ws[2], 'listenQ'),
-        makeWordQ(ws[3], 'wordQ'),
-        makeWordQ(ws[4], 'listenQ'),
-        makeWordQ(ws[5], 'wordQ'),
+
+    case 2: // Step 3: Quiz Arcade (All 10 Words Combined + Grammar + Fun Mix!)
+      return [
+        { k: 'grammar' },
         { k: 'fill' },
-        { k: 'build', idx: 0 },
-        { k: 'build', idx: 1 },
-        makeWordQ(ws[2], 'wordQ'),
-      ]);
+        makeTrueFalseQ(pickWord(2), true),
+        makeListenMeaningQ(pickWord(7)),
+        makeContextFillQ([pickWord(9), pickWord(6), pickWord(4), ...ws], pickWord(4)),
+        makeWordQ(pickWord(8), 'reverseQ'),
+        { k: 'match', words: shuffle([pickWord(0), pickWord(4), pickWord(6), pickWord(9)]) },
+      ];
+
+    case 3: { // Step 4: Panda & Tiger Dialogue + Reply Quiz + Build THOSE Dialogue Sentences!
+      const items: StepItem[] = [{ k: 'dialogue' }];
+      const replyQ = makeDialogueReplyQ();
+      if (replyQ) items.push(replyQ);
+      if (dlgBuilds[0]) {
+        items.push({
+          k: 'build',
+          item: dlgBuilds[0],
+          badge: { id: 'Susun kalimat dari dialog tadi!', en: 'Build the dialogue line you just heard!' },
+        });
+      }
+      if (dlgBuilds[1]) {
+        items.push({
+          k: 'build',
+          item: dlgBuilds[1],
+          badge: { id: 'Susun balasan dialog tadi!', en: 'Build the reply from the dialogue!' },
+        });
+      }
+      if (ch.builds[0]) items.push({ k: 'build', item: ch.builds[0] });
+      return items;
+    }
+
+    case 4: { // Step 5: Live Roleplay Speaking (Panda -> You as Tiger) + Listen-only Build + Shadowing
+      const items: StepItem[] = [];
+      if (ch.dialogue.length >= 2) {
+        items.push({ k: 'roleplay', partner: ch.dialogue[0], reply: ch.dialogue[1] });
+      }
+      if (ch.builds[1]) {
+        items.push({
+          k: 'build',
+          item: ch.builds[1],
+          noRom: true,
+          badge: { id: '🎧 Dengarkan lalu susun kalimat!', en: '🎧 Listen & build the sentence!' },
+        });
+      }
+      if (ch.dialogue.length >= 4) {
+        items.push({ k: 'roleplay', partner: ch.dialogue[2], reply: ch.dialogue[3] });
+      } else if (ch.speaks[0]) {
+        items.push({ k: 'speak', idx: 0 });
+      }
+      if (ch.speaks[1]) items.push({ k: 'speak', idx: 1 });
+      else if (ch.speaks[0]) items.push({ k: 'speak', idx: 0 });
+      return items;
+    }
+
+    default: { // Step 6: Chapter Boss Test ★ (10 distinct skills across ALL 10 words!)
+      const boss: StepItem[] = [
+        makeWordQ(pickWord(1), 'wordQ'),
+        makeWordQ(pickWord(6), 'reverseQ'),
+        makeWordQ(pickWord(2), 'listenQ'),
+        makeListenMeaningQ(pickWord(8)),
+        makeTrueFalseQ(pickWord(4), true),
+        makeTrueFalseQ(pickWord(9), false),
+        makeContextFillQ([pickWord(5), pickWord(7), pickWord(3), ...ws], pickWord(5)),
+        { k: 'fill' },
+      ];
+      const replyQ = makeDialogueReplyQ();
+      if (replyQ) boss.push(replyQ);
+      else boss.push(makeWordQ(pickWord(0), 'reverseQ'));
+      boss.push({
+        k: 'build',
+        item: dlgBuilds[0] ?? ch.builds[0],
+        badge: { id: 'Tantangan Akhir · Susun Kalimat!', en: 'Boss Challenge · Build the Sentence!' },
+      });
+      return shuffle(boss);
+    }
   }
 }
 
@@ -736,6 +925,10 @@ function StandardLessonScreen({ track, chapter, step }: { track: Track; chapter:
     if (!cur) return;
     if (cur.k === 'flash') sayKorean(cur.w.ko);
     if (cur.k === 'listenQ') sayKorean(cur.w.ko);
+    if (cur.k === 'listenMeaningQ') sayKorean(cur.audio, { zone: 'natural' });
+    if (cur.k === 'trueFalseQ') sayKorean(cur.audio);
+    if (cur.k === 'dialogueReplyQ') sayKorean(cur.partner.ko, { voice: cur.partner.voice, zone: 'natural' });
+    if (cur.k === 'roleplay') sayKorean(cur.partner.ko, { voice: cur.partner.voice, zone: 'natural' });
   }, [i, items]);
 
   const cur = items[i];
@@ -812,25 +1005,41 @@ function StandardLessonScreen({ track, chapter, step }: { track: Track; chapter:
           <View style={{ flex: 1, justifyContent: 'center', paddingTop: 6 }}>
             {/* BIG Convenience Store Tiger peeking right over the white card (exact user reference!) */}
             <View style={{ alignItems: 'center', marginBottom: -12, zIndex: 3 }}>
-              <Mascot k="tiger_peek" width={250} />
+              <Mascot k="tiger_peek" width={230} />
             </View>
-            <Card style={{ padding: 24, paddingTop: 24 }}>
+            <Card style={{ padding: 22, paddingTop: 22 }}>
               <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
                 <View style={{ backgroundColor: C.skySoft, borderRadius: 12, paddingHorizontal: 11, paddingVertical: 5 }}>
-                  <Text style={{ fontSize: 11.5, fontWeight: '800', color: C.skyDark, letterSpacing: 0.4 }}>NEW WORD</Text>
+                  <Text style={{ fontSize: 11.5, fontWeight: '800', color: C.skyDark, letterSpacing: 0.4 }}>
+                    {cur.packLabel ?? 'NEW WORD'}
+                  </Text>
                 </View>
                 <View style={{ flexDirection: 'row', gap: 8 }}>
                   <SpeakerBtn size={44} onPress={() => sayKorean(cur.w.ko)} />
                   <SpeakerBtn size={44} slow onPress={() => sayKorean(cur.w.ko, { rate: 0.65 })} />
                 </View>
               </View>
-              <Text style={{ fontSize: 38, fontWeight: '800', color: C.text, marginTop: 14 }}>{cur.w.ko}</Text>
-              <Text style={{ fontSize: 15, fontWeight: '600', color: C.sub, marginTop: 4 }}>/ {cur.w.rom} / · {cur.w.pos[nl]}</Text>
-              <View style={{ backgroundColor: C.bg, borderRadius: 16, padding: 18, marginTop: 18, alignItems: 'center' }}>
-                <Text style={{ fontSize: 20, fontWeight: '700', color: C.text, textAlign: 'center' }}>{cur.w.m[nl]}</Text>
+              <Text style={{ fontSize: 36, fontWeight: '800', color: C.text, marginTop: 12 }}>{cur.w.ko}</Text>
+              <Text style={{ fontSize: 14.5, fontWeight: '600', color: C.sub, marginTop: 4 }}>/ {cur.w.rom} / · {cur.w.pos[nl]}</Text>
+              <View style={{ backgroundColor: C.bg, borderRadius: 16, padding: 16, marginTop: 14, alignItems: 'center' }}>
+                <Text style={{ fontSize: 19, fontWeight: '700', color: C.text, textAlign: 'center' }}>{cur.w.m[nl]}</Text>
               </View>
+              {cur.w.ex ? (
+                <Tap onPress={() => sayKorean(cur.w.ex!.ko, { zone: 'natural' })} style={{ marginTop: 12 }}>
+                  <View style={{ backgroundColor: C.skySoft, borderRadius: 14, padding: 12, flexDirection: 'row', alignItems: 'center' }}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={{ fontSize: 10.5, fontWeight: '800', color: C.skyDark, letterSpacing: 0.4 }}>
+                        {nl === 'id' ? 'CONTOH KALIMAT' : 'IN A SENTENCE'}
+                      </Text>
+                      <Text style={{ fontSize: 15.5, fontWeight: '800', color: C.text, marginTop: 3 }}>{cur.w.ex.ko}</Text>
+                      <Text style={{ fontSize: 12.5, color: C.sub, marginTop: 2 }}>{cur.w.ex.m[nl]}</Text>
+                    </View>
+                    <Ionicons name="volume-high" size={20} color={C.skyDark} style={{ marginLeft: 8 }} />
+                  </View>
+                </Tap>
+              ) : null}
             </Card>
-            <CTA label={tr('continue', nl)} onPress={advance} style={{ marginTop: 22 }} />
+            <CTA label={tr('continue', nl)} onPress={advance} style={{ marginTop: 18 }} />
           </View>
         ) : cur.k === 'wordQ' ? (
           <View style={{ flex: 1 }}>
@@ -853,6 +1062,39 @@ function StandardLessonScreen({ track, chapter, step }: { track: Track; chapter:
                 n={idx + 1}
                 title={o.m[nl]}
                 onPress={res ? undefined : () => { setPicked(idx); grade(idx === cur.ans, cur.opts[cur.ans].m[nl], cur.w.id); }}
+                state={!res ? 'idle' : idx === cur.ans ? 'correct' : idx === picked ? 'wrong' : 'dim'}
+              />
+            ))}
+          </View>
+        ) : cur.k === 'reverseQ' ? (
+          /* Meaning -> Korean active recall */
+          <View style={{ flex: 1 }}>
+            <View style={{ alignItems: 'center', marginBottom: -12, zIndex: 3 }}>
+              <Mascot k="tiger_peek" width={215} />
+            </View>
+            <Card style={{ padding: 22, alignItems: 'center', marginBottom: 16, minHeight: 145, justifyContent: 'center' }}>
+              <View style={{ backgroundColor: C.skySoft, borderRadius: 10, paddingHorizontal: 10, paddingVertical: 4, marginBottom: 8 }}>
+                <Text style={{ fontSize: 11.5, fontWeight: '800', color: C.skyDark }}>
+                  {nl === 'id' ? 'PILIH BAHASA KOREANYA' : 'PICK THE KOREAN WORD'}
+                </Text>
+              </View>
+              <Text style={{ fontSize: 24, fontWeight: '800', color: C.text, textAlign: 'center' }}>{cur.w.m[nl]}</Text>
+            </Card>
+            {cur.opts.map((o, idx) => (
+              <Option
+                key={o.id}
+                n={idx + 1}
+                title={o.ko}
+                sub={res ? `${o.rom} · ${o.m[nl]}` : undefined}
+                onPress={
+                  res
+                    ? undefined
+                    : () => {
+                        setPicked(idx);
+                        sayKorean(o.ko);
+                        grade(idx === cur.ans, `${cur.w.ko} (${cur.w.rom})`, cur.w.id);
+                      }
+                }
                 state={!res ? 'idle' : idx === cur.ans ? 'correct' : idx === picked ? 'wrong' : 'dim'}
               />
             ))}
@@ -880,8 +1122,144 @@ function StandardLessonScreen({ track, chapter, step }: { track: Track; chapter:
               />
             ))}
           </View>
+        ) : cur.k === 'listenMeaningQ' ? (
+          /* Pure Listening Comprehension (Audio only -> Meaning) */
+          <View style={{ flex: 1 }}>
+            <View style={{ alignItems: 'center', marginBottom: -12, zIndex: 3 }}>
+              <Mascot k="tiger_listen" width={196} />
+            </View>
+            <Card style={{ padding: 22, alignItems: 'center', marginBottom: 16 }}>
+              <View style={{ backgroundColor: C.skySoft, borderRadius: 10, paddingHorizontal: 10, paddingVertical: 4, marginBottom: 8 }}>
+                <Text style={{ fontSize: 11.5, fontWeight: '800', color: C.skyDark }}>
+                  {nl === 'id' ? '🎧 DENGARKAN & PAHAMI ARTI' : '🎧 LISTEN & UNDERSTAND'}
+                </Text>
+              </View>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14, marginTop: 6 }}>
+                <BigRound icon="volume-high" size={68} onPress={() => sayKorean(cur.audio, { zone: 'natural' })} />
+                <SpeakerBtn size={44} slow onPress={() => sayKorean(cur.audio, { zone: 'natural', rate: 0.65 })} />
+              </View>
+              {res ? (
+                <Text style={{ fontSize: 16, fontWeight: '800', color: C.skyDark, marginTop: 12, textAlign: 'center' }}>
+                  {cur.audio}
+                </Text>
+              ) : null}
+            </Card>
+            {cur.opts.map((o, idx) => (
+              <Option
+                key={idx}
+                n={idx + 1}
+                title={o[nl]}
+                onPress={res ? undefined : () => { setPicked(idx); grade(idx === cur.ans, cur.answerText[nl], cur.wordId); }}
+                state={!res ? 'idle' : idx === cur.ans ? 'correct' : idx === picked ? 'wrong' : 'dim'}
+              />
+            ))}
+          </View>
+        ) : cur.k === 'trueFalseQ' ? (
+          /* O / X True-False Speed Check */
+          <View style={{ flex: 1, justifyContent: 'center' }}>
+            <View style={{ alignItems: 'center', marginBottom: -12, zIndex: 3 }}>
+              <Mascot k="tiger_peek" width={210} />
+            </View>
+            <Card style={{ padding: 22, alignItems: 'center', marginBottom: 18 }}>
+              <View style={{ backgroundColor: '#FEF3C7', borderRadius: 10, paddingHorizontal: 10, paddingVertical: 4, marginBottom: 10 }}>
+                <Text style={{ fontSize: 11.5, fontWeight: '800', color: '#B45309' }}>
+                  {nl === 'id' ? '⚡ KUIS CEPAT BENAR / SALAH (O / X)' : '⚡ QUICK O / X CHECK'}
+                </Text>
+              </View>
+              <Text style={{ fontSize: cur.ko.length <= 10 ? 32 : 21, fontWeight: '800', color: C.text, textAlign: 'center' }}>
+                {cur.ko}
+              </Text>
+              <Text style={{ fontSize: 13.5, color: C.skyDark, marginTop: 3, textAlign: 'center' }}>{cur.rom}</Text>
+              <View style={{ marginTop: 10 }}>
+                <SpeakerBtn size={40} onPress={() => sayKorean(cur.audio)} />
+              </View>
+              <View style={{ width: '100%', height: 1, backgroundColor: C.lineSoft, marginVertical: 14 }} />
+              <Text style={{ fontSize: 13, color: C.sub, fontWeight: '600' }}>
+                {nl === 'id' ? 'Apakah artinya ini?' : 'Does this mean:'}
+              </Text>
+              <Text style={{ fontSize: 20, fontWeight: '800', color: C.skyDark, marginTop: 6, textAlign: 'center' }}>
+                “{cur.shownMeaning[nl]}”
+              </Text>
+            </Card>
+            <View style={{ flexDirection: 'row', gap: 12 }}>
+              {[
+                { val: true, idx: 0, icon: 'ellipse-outline' as const, label: nl === 'id' ? 'BENAR (O)' : 'TRUE (O)', accent: C.green, bg: C.greenBg, line: C.greenLine },
+                { val: false, idx: 1, icon: 'close' as const, label: nl === 'id' ? 'SALAH (X)' : 'FALSE (X)', accent: C.heart, bg: '#FFF1F2', line: '#FDA4AF' },
+              ].map((btn) => {
+                const isAnswer = btn.val === cur.isTrue;
+                const isPicked = picked === btn.idx;
+                const bg = !res ? '#fff' : isAnswer ? C.greenBg : isPicked ? '#FFF1F2' : '#fff';
+                const border = !res ? C.line : isAnswer ? C.green : isPicked ? C.heart : C.lineSoft;
+                return (
+                  <Pressable
+                    key={String(btn.val)}
+                    disabled={!!res}
+                    onPress={() => {
+                      setPicked(btn.idx);
+                      grade(btn.val === cur.isTrue, `${cur.ko} = ${cur.realMeaning[nl]}`, cur.wordId);
+                    }}
+                    style={({ pressed }) => ({
+                      flex: 1,
+                      height: 86,
+                      borderRadius: 20,
+                      backgroundColor: bg,
+                      borderWidth: 2,
+                      borderColor: border,
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      opacity: res && !isAnswer && !isPicked ? 0.45 : pressed ? 0.88 : 1,
+                      ...shadow,
+                    })}
+                  >
+                    <Ionicons name={btn.icon} size={30} color={btn.accent} />
+                    <Text style={{ fontSize: 14, fontWeight: '900', color: btn.accent, marginTop: 4 }}>{btn.label}</Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
+        ) : cur.k === 'contextFillQ' ? (
+          /* Real-Sentence Context Cloze */
+          <View style={{ flex: 1 }}>
+            <View style={{ alignItems: 'center', marginBottom: -12, zIndex: 3 }}>
+              <Mascot k="tiger_peek" width={210} />
+            </View>
+            <Card style={{ padding: 22, alignItems: 'center', marginBottom: 16 }}>
+              <View style={{ backgroundColor: C.skySoft, borderRadius: 10, paddingHorizontal: 10, paddingVertical: 4, marginBottom: 8 }}>
+                <Text style={{ fontSize: 11.5, fontWeight: '800', color: C.skyDark }}>
+                  {nl === 'id' ? 'LENGKAPI KALIMAT NYATA' : 'COMPLETE THE SENTENCE'}
+                </Text>
+              </View>
+              <Text style={{ fontSize: 21, fontWeight: '800', color: C.text, textAlign: 'center', lineHeight: 30 }}>
+                {res ? cur.audio : cur.sentence}
+              </Text>
+              <Text style={{ fontSize: 14, color: C.sub, textAlign: 'center', marginTop: 8 }}>{cur.m[nl]}</Text>
+              {res ? (
+                <View style={{ marginTop: 10 }}>
+                  <SpeakerBtn size={40} onPress={() => sayKorean(cur.audio, { zone: 'natural' })} />
+                </View>
+              ) : null}
+            </Card>
+            {cur.opts.map((opt, idx) => (
+              <Option
+                key={idx}
+                n={idx + 1}
+                title={opt}
+                onPress={
+                  res
+                    ? undefined
+                    : () => {
+                        setPicked(idx);
+                        if (idx === cur.ans) sayKorean(cur.audio, { zone: 'natural' });
+                        grade(idx === cur.ans, cur.answer, cur.wordId);
+                      }
+                }
+                state={!res ? 'idle' : idx === cur.ans ? 'correct' : idx === picked ? 'wrong' : 'dim'}
+              />
+            ))}
+          </View>
         ) : cur.k === 'match' ? (
-          <MatchPairs words={ch.words} nl={nl} onComplete={(ok) => grade(ok, '')} />
+          <MatchPairs key={`m-${i}`} words={cur.words} nl={nl} onComplete={(ok) => grade(ok, '')} />
         ) : cur.k === 'dialogue' ? (
           /* Turn-by-turn Situation Dialogue with Panda + Tiger Audio */
           <ChapterDialogue
@@ -897,6 +1275,48 @@ function StandardLessonScreen({ track, chapter, step }: { track: Track; chapter:
             }}
             onReveal={() => scrollRef.current?.scrollToEnd({ animated: true })}
           />
+        ) : cur.k === 'dialogueReplyQ' ? (
+          /* Interactive Dialogue Reply Challenge */
+          <View style={{ flex: 1 }}>
+            <Card style={{ padding: 14, marginBottom: 14 }}>
+              <Text style={{ fontSize: 12, fontWeight: '800', color: C.skyDark }}>
+                {nl === 'id' ? '💬 BALAS DIALOG PANDA' : '💬 REPLY TO PANDA'}
+              </Text>
+              <Text style={{ fontSize: 13, color: C.sub, marginTop: 2 }}>
+                {nl === 'id' ? 'Pilih balasan bahasa Korea yang paling alami:' : 'Choose the most natural Korean reply:'}
+              </Text>
+            </Card>
+            <View style={{ flexDirection: 'row', alignItems: 'flex-start', marginBottom: 16 }}>
+              <SpeakerAvatar who={cur.partner.who} size={52} />
+              <View style={{ flex: 1 }}>
+                <Text style={{ fontSize: 12, fontWeight: '700', color: C.sub, marginBottom: 3 }}>{cur.partner.name}</Text>
+                <Tap onPress={() => sayKorean(cur.partner.ko, { voice: cur.partner.voice, zone: 'natural' })}>
+                  <View style={{ backgroundColor: '#fff', borderRadius: 16, padding: 14, ...shadow }}>
+                    <Text style={{ fontSize: 17.5, fontWeight: '800', color: C.text }}>{cur.partner.ko}</Text>
+                    <Text style={{ fontSize: 12, color: C.skyDark, marginTop: 2 }}>{cur.partner.rom}</Text>
+                    <Text style={{ fontSize: 13, color: C.sub, marginTop: 3 }}>{cur.partner.m[nl]}</Text>
+                  </View>
+                </Tap>
+              </View>
+            </View>
+            {cur.opts.map((opt, idx) => (
+              <Option
+                key={idx}
+                n={idx + 1}
+                title={opt}
+                onPress={
+                  res
+                    ? undefined
+                    : () => {
+                        setPicked(idx);
+                        sayKorean(opt, { voice: 'm1', zone: 'natural' });
+                        grade(idx === cur.ans, `${cur.answerKo} (${cur.answerM[nl]})`);
+                      }
+                }
+                state={!res ? 'idle' : idx === cur.ans ? 'correct' : idx === picked ? 'wrong' : 'dim'}
+              />
+            ))}
+          </View>
         ) : cur.k === 'fill' ? (
           <View style={{ flex: 1 }}>
             <View style={{ alignItems: 'center', marginBottom: -12, zIndex: 3 }}>
@@ -945,15 +1365,78 @@ function StandardLessonScreen({ track, chapter, step }: { track: Track; chapter:
           </View>
         ) : cur.k === 'build' ? (
           <SentenceBuilder
-            key={`build-${cur.idx}`}
-            prompt={ch.builds[cur.idx].prompt[nl]}
-            answer={ch.builds[cur.idx].answer}
-            extras={ch.builds[cur.idx].extras}
-            rom={ch.builds[cur.idx].rom}
+            key={`build-${i}-${cur.item.answer.join('_')}`}
+            prompt={cur.item.prompt[nl]}
+            answer={cur.item.answer}
+            extras={cur.item.extras}
+            rom={cur.item.rom}
+            noRom={cur.noRom}
+            badge={cur.badge?.[nl]}
             nl={nl}
             locked={!!res}
-            onSubmit={(ok) => grade(ok, ch.builds[cur.idx].answer.join(' '))}
+            onSubmit={(ok) => grade(ok, cur.item.answer.join(' '))}
           />
+        ) : cur.k === 'roleplay' ? (
+          /* Live 2-Person Roleplay: Panda speaks -> Learner replies as Tiger */
+          <View style={{ flex: 1, justifyContent: 'center' }}>
+            <Card style={{ padding: 14, marginBottom: 14 }}>
+              <Text style={{ fontSize: 12, fontWeight: '800', color: C.skyDark }}>
+                {nl === 'id' ? '🎭 ROLEPLAY · KAMU JADI HARIMAU!' : '🎭 LIVE ROLEPLAY · YOUR TURN AS TIGER!'}
+              </Text>
+              <Text style={{ fontSize: 13, color: C.sub, marginTop: 2 }}>
+                {nl === 'id' ? 'Dengarkan Panda lalu ucapkan balasanmu dengan lantang' : 'Listen to Panda, then speak your reply aloud'}
+              </Text>
+            </Card>
+
+            <View style={{ flexDirection: 'row', alignItems: 'flex-start', marginBottom: 14 }}>
+              <SpeakerAvatar who={cur.partner.who} size={50} />
+              <View style={{ flex: 1 }}>
+                <Text style={{ fontSize: 11.5, fontWeight: '700', color: C.sub, marginBottom: 3 }}>{cur.partner.name}</Text>
+                <Tap onPress={() => sayKorean(cur.partner.ko, { voice: cur.partner.voice, zone: 'natural' })}>
+                  <View style={{ backgroundColor: '#fff', borderRadius: 16, padding: 13, ...shadow }}>
+                    <Text style={{ fontSize: 16.5, fontWeight: '800', color: C.text }}>{cur.partner.ko}</Text>
+                    <Text style={{ fontSize: 12.5, color: C.sub, marginTop: 3 }}>{cur.partner.m[nl]}</Text>
+                  </View>
+                </Tap>
+              </View>
+            </View>
+
+            <Card style={{ padding: 20, alignItems: 'center', backgroundColor: C.skySoft, borderWidth: 1.5, borderColor: C.skyPastel }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 6 }}>
+                <SpeakerAvatar who="tiger" size={38} />
+                <Text style={{ fontSize: 12.5, fontWeight: '800', color: C.skyDark }}>
+                  {nl === 'id' ? 'GILIRANMU (HARIMAU)' : 'YOUR REPLY (TIGER)'}
+                </Text>
+              </View>
+              <Text style={{ fontSize: 20, fontWeight: '800', color: C.text, textAlign: 'center', marginTop: 4 }}>
+                {cur.reply.ko}
+              </Text>
+              <Text style={{ fontSize: 12.5, color: C.skyDark, marginTop: 3, textAlign: 'center' }}>{cur.reply.rom}</Text>
+              <Text style={{ fontSize: 13.5, color: C.sub, marginTop: 4, textAlign: 'center' }}>{cur.reply.m[nl]}</Text>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 14 }}>
+                <Wave active={speaking} />
+                <BigRound
+                  icon={speaking ? 'mic' : 'volume-high'}
+                  active={speaking}
+                  onPress={() => {
+                    setSpeaking(true);
+                    sayKorean(cur.reply.ko, {
+                      voice: cur.reply.voice,
+                      zone: 'natural',
+                      onDone: () => setTimeout(() => setSpeaking(false), 600),
+                    });
+                  }}
+                />
+                <Wave active={speaking} flip />
+              </View>
+            </Card>
+
+            <CTA
+              label={nl === 'id' ? 'Sudah Saya Jawab!' : 'I Spoke My Reply!'}
+              onPress={() => grade(true, '')}
+              style={{ marginTop: 16 }}
+            />
+          </View>
         ) : (
           /* AI Speaking & Shadowing */
           <View style={{ flex: 1, justifyContent: 'center' }}>
