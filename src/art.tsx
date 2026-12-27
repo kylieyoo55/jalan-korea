@@ -66,16 +66,35 @@ export function Stage({ height, pop, children }: { height: number; pop: number; 
 
 export function ExamArt({ height = 148, pop = 42 }: { height?: number; pop?: number }) {
   const w = (height + pop - 26) * IMG.tiger_study.ar;
+  const capW = w * 0.44;
+  const booksW = 62;
   return (
     <Stage height={height} pop={pop}>
       <View style={{ width: w, alignItems: 'center', marginBottom: 4 }}>
         <Mascot k="tiger_study" width={w} />
         <Image
           source={IMG.prop_cap.src}
-          style={{ position: 'absolute', top: -w * 0.1, width: w * 0.44, aspectRatio: IMG.prop_cap.ar, transform: [{ rotate: '-8deg' }] }}
+          resizeMode="contain"
+          style={{
+            position: 'absolute',
+            top: -w * 0.1,
+            width: capW,
+            height: capW / IMG.prop_cap.ar,
+            transform: [{ rotate: '-8deg' }],
+          }}
         />
       </View>
-      <Image source={IMG.prop_books.src} style={{ position: 'absolute', left: 18, bottom: 10, width: 58, aspectRatio: IMG.prop_books.ar }} />
+      <Image
+        source={IMG.prop_books.src}
+        resizeMode="contain"
+        style={{
+          position: 'absolute',
+          left: 18,
+          bottom: 10,
+          width: booksW,
+          height: booksW / IMG.prop_books.ar,
+        }}
+      />
       <Ionicons name="sparkles" size={22} color="#F0B94B" style={{ position: 'absolute', right: 26, top: pop + 8 }} />
     </Stage>
   );
