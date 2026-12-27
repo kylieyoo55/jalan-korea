@@ -1,0 +1,232 @@
+// Persistent local + Cloud Firestore state store for Jalan Korea v2.0.
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { doc, getDoc, setDoc } from 'firebase/firestore';
+import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
+import { AppState, Platform } from 'react-native';
+import { useAuth } from './lib/auth';
+import { firestoreDb } from './lib/firebase';
+import type { Certificate, NL, Track } from './types';
+
+export type State = {
+  nl: NL;
+  name: string;
+  track: Track;
+  onboarded: boolean;
+  xp: number;
+  weekXp: number[]; // Mon..Sun
+  streak: number;
+  lastStudy: string | null;
+  sound: boolean;
+  /** Active chapter (1..150) per track */
+  currentChapter: Record<Track, number>;
+  /** Highest unlocked chapter (1..150) per track */
+  unlockedChapter: Record<Track, number>;
+  /** Steps finished (0..6) per `${track}:${chapterNum}` */
+  chapterSteps: Record<string, number>;
+  /** Checkpoint test IDs passed (`general-mini-3`, `general-final-150`, etc.) */
+  checkpointsPassed: string[];
+  /** K-Drama scene IDs passed (`kd-1` .. `kd-100`) */
+  kdramaPassed: string[];
+  /** Missed word IDs for spaced repetition Review tab */
+  missedWords: string[];
+  /** Tryout mock best scores (`TOPIK I:1` -> 85) */
+  mockDone: Record<string, number>;
+  /** Completed Hangul groups (0..5) */
+  hangulDone: number[];
+  /** Official certificates earned */
+  certificates: Certificate[];
+};
+
+const initial: State = {
+  nl: 'id',
+  name: '',
+  track: 'general',
+  onboarded: false,
+  xp: 0,
+  weekXp: [0, 0, 0, 0, 0, 0, 0],
+  streak: 0,
+  lastStudy: null,
+  sound: true,
+  currentChapter: { general: 1, topik: 1, eps: 1 },
+  unlockedChapter: { general: 1, topik: 1, eps: 1 },
+  chapterSteps: {},
+  checkpointsPassed: [],
+  kdramaPassed: [],
+  missedWords: [],
+  mockDone: {},
+  hangulDone: [],
+  certificates: [],
+};
+
+const ymd = (d: Date) =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+export const todayStr = () => ymd(new Date());
+export const todayIdx = () => (new Date().getDay() + 6) % 7;
+
+export function nextStreak(streak: number, last: string | null, today: string): number {
+  if (last === today) return Math.max(1, streak);
+  const y = new Date(`${today}T00:00:00`);
+  y.setDate(y.getDate() - 1);
+  return last === ymd(y) ? streak + 1 : 1;
+}
+
+type Ctx = {
+  s: State;
+  set: (p: Partial<State>) => void;
+  addXp: (amount: number) => void;
+  setTrackChapter: (track: Track, ch: number) => void;
+  completeStep: (track: Track, ch: number, stepIdx: number) => void;
+  recordMissed: (wordId: string, wrong: boolean) => void;
+  reset: () => void;
+  ready: boolean;
+};
+
+const StoreCtx = createContext<Ctx>({
+  s: initial,
+  set: () => {},
+  addXp: () => {},
+  setTrackChapter: () => {},
+  completeStep: () => {},
+  recordMissed: () => {},
+  reset: () => {},
+  ready: false,
+});
+
+const KEY = 'jalankorea.v2.state';
+
+function mergeState(raw: Partial<State>): State {
+  return {
+    ...initial,
+    ...raw,
+    currentChapter: { ...initial.currentChapter, ...(raw.currentChapter ?? {}) },
+    unlockedChapter: { ...initial.unlockedChapter, ...(raw.unlockedChapter ?? {}) },
+    chapterSteps: { ...(raw.chapterSteps ?? {}) },
+    mockDone: { ...(raw.mockDone ?? {}) },
+  };
+}
+
+export function StoreProvider({ children }: { children: React.ReactNode }) {
+  const [s, setS] = useState<State>(initial);
+  const [ready, setReady] = useState(false);
+  const userId = useRef<string | null>(null);
+  const pending = useRef<{ id: string; state: State } | null>(null);
+  const { session } = useAuth();
+  const uid = session?.user.id ?? null;
+
+  useEffect(() => {
+    AsyncStorage.getItem(KEY)
+      .then((raw) => { if (raw) setS(mergeState(JSON.parse(raw))); })
+      .catch(() => {})
+      .finally(() => setReady(true));
+  }, []);
+
+  useEffect(() => {
+    if (!ready || !uid || !firestoreDb || userId.current === uid) return;
+    const db = firestoreDb;
+    (async () => {
+      try {
+        const ref = doc(db, 'jalankorea_progress', uid);
+        const snap = await getDoc(ref);
+        if (snap.exists() && snap.data().state) {
+          setS(mergeState(snap.data().state as Partial<State>));
+        }
+        userId.current = uid;
+      } catch { /* offline or rules pending */ }
+    })();
+  }, [uid, ready]);
+
+  const flush = () => {
+    const p = pending.current;
+    const db = firestoreDb;
+    if (!p || !db) return;
+    pending.current = null;
+    const payload = JSON.stringify(p.state);
+    if (payload.length > 240_000) return; // guard under Firestore 250KB schema budget
+    setDoc(doc(db, 'jalankorea_progress', p.id), {
+      state: JSON.parse(payload),
+      updatedAt: new Date().toISOString(),
+    }).catch(() => {});
+  };
+
+  useEffect(() => {
+    if (!ready) return;
+    AsyncStorage.setItem(KEY, JSON.stringify(s)).catch(() => {});
+    if (!firestoreDb || !userId.current) return;
+    pending.current = { id: userId.current, state: s };
+    const t = setTimeout(flush, 1000);
+    return () => clearTimeout(t);
+  }, [s, ready]);
+
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (st) => { if (st !== 'active') flush(); });
+    const onHide = () => flush();
+    if (Platform.OS === 'web' && typeof window !== 'undefined') window.addEventListener('pagehide', onHide);
+    return () => {
+      sub.remove();
+      if (Platform.OS === 'web' && typeof window !== 'undefined') window.removeEventListener('pagehide', onHide);
+    };
+  }, []);
+
+  const set = (p: Partial<State>) => setS((prev) => ({ ...prev, ...p }));
+
+  const addXp = (amount: number) => {
+    const today = todayStr();
+    const idx = todayIdx();
+    setS((prev) => ({
+      ...prev,
+      xp: prev.xp + amount,
+      weekXp: prev.weekXp.map((x, i) => (i === idx ? x + amount : x)),
+      streak: nextStreak(prev.streak, prev.lastStudy, today),
+      lastStudy: today,
+    }));
+  };
+
+  const setTrackChapter = (track: Track, ch: number) => {
+    const clamped = Math.max(1, Math.min(150, ch));
+    setS((prev) => ({
+      ...prev,
+      track,
+      currentChapter: { ...prev.currentChapter, [track]: clamped },
+      unlockedChapter: { ...prev.unlockedChapter, [track]: Math.max(prev.unlockedChapter[track], clamped) },
+    }));
+  };
+
+  const completeStep = (track: Track, ch: number, stepIdx: number) => {
+    const key = `${track}:${ch}`;
+    setS((prev) => {
+      const done = Math.max(prev.chapterSteps[key] ?? 0, stepIdx + 1);
+      const nextUnlock = done >= 6 ? Math.min(150, Math.max(prev.unlockedChapter[track], ch + 1)) : prev.unlockedChapter[track];
+      return {
+        ...prev,
+        chapterSteps: { ...prev.chapterSteps, [key]: done },
+        unlockedChapter: { ...prev.unlockedChapter, [track]: nextUnlock },
+      };
+    });
+  };
+
+  const recordMissed = (wordId: string, wrong: boolean) => {
+    setS((prev) => {
+      const has = prev.missedWords.includes(wordId);
+      if (wrong && !has) return { ...prev, missedWords: [...prev.missedWords, wordId] };
+      if (!wrong && has) return { ...prev, missedWords: prev.missedWords.filter((id) => id !== wordId) };
+      return prev;
+    });
+  };
+
+  const reset = () => setS(initial);
+
+  return (
+    <StoreCtx.Provider value={{ s, set, addXp, setTrackChapter, completeStep, recordMissed, reset, ready }}>
+      {children}
+    </StoreCtx.Provider>
+  );
+}
+
+export const useStore = () => useContext(StoreCtx);
+
+export function useDisplayName() {
+  const { s } = useStore();
+  const user = useAuth().session?.user;
+  const meta = user?.user_metadata;
+  return s.name.trim() || meta?.full_name || meta?.name || user?.email?.split('@')[0] || (s.nl === 'id' ? 'Teman' : 'Friend');
+}

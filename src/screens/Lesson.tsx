@@ -1,0 +1,811 @@
+// Complete 5+1 Chapter Lesson Player + 3-Chapter Mini Test + Ch.150 Final Exam + Tryout Mock Exam + CompleteScreen.
+// Chapter dialogues feature Momoring's Chinese Panda face + Jalan Korea's 3D Baby Tiger face (SpeakerAvatar).
+import { Ionicons } from '@expo/vector-icons';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Pressable, ScrollView, Text, View } from 'react-native';
+import { useScreenSize } from '../components/DeviceFrame';
+import { SpeakerAvatar } from '../components/SpeakerAvatar';
+import {
+  QuizQuestion,
+  buildAssessmentQuestions,
+  checkpointById,
+  getChapter,
+  lookupWordById,
+} from '../data/courses';
+import { tr } from '../i18n';
+import { shuffle, shuffleOptions } from '../lib/shuffle';
+import { useNav } from '../nav';
+import { playSfx, preloadSfx } from '../sfx';
+import { useDisplayName, useStore } from '../store';
+import { C, shadow } from '../theme';
+import { STEP_NAMES, TRACK_META, type Chapter, type Track, type Word } from '../types';
+import {
+  BigRound,
+  Block,
+  CTA,
+  Card,
+  FullMascot,
+  Hearts,
+  Mascot,
+  Option,
+  Progress,
+  RoundIcon,
+  Screen,
+  SpeakerBtn,
+  Tap,
+  Wave,
+  sayKorean,
+  stopAllSpeech,
+} from '../ui';
+
+/* ---------- Shared Feedback Banner ---------- */
+function FeedbackBar({ ok, answer, nl, onNext }: { ok: boolean; answer?: string; nl: 'id' | 'en'; onNext: () => void }) {
+  return (
+    <View style={{ paddingHorizontal: 22, paddingBottom: 18, paddingTop: 6 }}>
+      <View
+        style={{
+          flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
+          backgroundColor: ok ? C.greenBg : '#FFF1F2',
+          borderWidth: 1, borderColor: ok ? C.greenLine : '#FDA4AF',
+          borderRadius: 12, paddingVertical: 10, paddingHorizontal: 12, marginBottom: 10,
+        }}
+      >
+        <Ionicons name={ok ? 'checkmark-circle' : 'close-circle'} size={20} color={ok ? C.green : C.heart} />
+        <Text style={{ color: ok ? C.green : C.heart, fontWeight: '700', fontSize: 14.5, marginLeft: 6, flexShrink: 1 }}>
+          {ok ? tr('correct', nl) : `${tr('wrong', nl)} ${answer ?? ''}`}
+        </Text>
+      </View>
+      <CTA label={tr('continue', nl)} arrow={false} onPress={onNext} />
+    </View>
+  );
+}
+
+/* ---------- Match Pairs Exercise (Step 2) ---------- */
+function MatchPairs({ words, nl, onComplete }: { words: Word[]; nl: 'id' | 'en'; onComplete: (ok: boolean) => void }) {
+  const { s } = useStore();
+  const pairs = useMemo(() => words.slice(0, 4), [words]);
+  const rightOrder = useMemo(() => shuffle(pairs.map((_, i) => i)), [pairs]);
+  const [sel, setSel] = useState<number | null>(null);
+  const [matched, setMatched] = useState<number[]>([]);
+  const [miss, setMiss] = useState(0);
+  const [bad, setBad] = useState<number | null>(null);
+
+  const pickRight = (i: number) => {
+    sayKorean(pairs[i].ko);
+    if (sel === null) return;
+    if (sel === i) {
+      playSfx('correct', s.sound);
+      const next = [...matched, i];
+      setMatched(next);
+      setSel(null);
+      if (next.length === pairs.length) onComplete(miss <= 1);
+    } else {
+      playSfx('wrong', s.sound);
+      setMiss((m) => m + 1);
+      setBad(i);
+      setTimeout(() => setBad(null), 450);
+    }
+  };
+
+  return (
+    <View style={{ flex: 1 }}>
+      <Text style={{ fontSize: 15.5, fontWeight: '700', color: C.text, textAlign: 'center', marginBottom: 14 }}>
+        {nl === 'id' ? 'Pasangkan arti dengan kata Korea' : 'Match each meaning with its Korean word'}
+      </Text>
+      <View style={{ flexDirection: 'row', gap: 10 }}>
+        <View style={{ flex: 1, gap: 10 }}>
+          {pairs.map((w, i) => {
+            const done = matched.includes(i);
+            const active = sel === i;
+            return (
+              <Tap key={w.id} onPress={done ? undefined : () => setSel(i)}>
+                <View
+                  style={{
+                    minHeight: 74, borderRadius: 16, padding: 10, alignItems: 'center', justifyContent: 'center',
+                    backgroundColor: done ? C.greenBg : active ? C.skySoft : '#fff',
+                    borderWidth: 2, borderColor: done ? C.greenLine : active ? C.skyDark : C.line,
+                    opacity: done ? 0.55 : 1,
+                  }}
+                >
+                  <Text style={{ textAlign: 'center', fontSize: 14.5, fontWeight: '700', color: C.text }}>{w.m[nl]}</Text>
+                </View>
+              </Tap>
+            );
+          })}
+        </View>
+        <View style={{ flex: 1, gap: 10 }}>
+          {rightOrder.map((i) => {
+            const w = pairs[i];
+            const done = matched.includes(i);
+            return (
+              <Tap key={w.id} onPress={done ? undefined : () => pickRight(i)}>
+                <View
+                  style={{
+                    minHeight: 74, borderRadius: 16, padding: 10, alignItems: 'center', justifyContent: 'center',
+                    backgroundColor: done ? C.greenBg : bad === i ? '#FFF1F2' : '#fff',
+                    borderWidth: 2, borderColor: done ? C.greenLine : bad === i ? C.heart : C.line,
+                    opacity: done ? 0.55 : 1,
+                  }}
+                >
+                  <Text style={{ fontSize: 19, fontWeight: '800', color: C.text }}>{w.ko}</Text>
+                  <Text style={{ fontSize: 11.5, color: C.skyDark, marginTop: 2 }}>{w.rom}</Text>
+                </View>
+              </Tap>
+            );
+          })}
+        </View>
+      </View>
+    </View>
+  );
+}
+
+/* ---------- Sentence Builder Exercise (Step 4) ---------- */
+function SentenceBuilder({
+  prompt, answer, extras, rom, nl, locked, onSubmit,
+}: {
+  prompt: string; answer: string[]; extras: string[]; rom: string; nl: 'id' | 'en'; locked: boolean; onSubmit: (ok: boolean) => void;
+}) {
+  const tokens = useMemo(() => shuffle([...answer, ...extras]), [answer, extras]);
+  const [chosen, setChosen] = useState<number[]>([]);
+
+  return (
+    <View style={{ flex: 1 }}>
+      <Text style={{ fontSize: 15, fontWeight: '700', color: C.text, textAlign: 'center', marginBottom: 10 }}>{tr('translate', nl)}</Text>
+      <Card style={{ padding: 18, marginBottom: 16, alignItems: 'center' }}>
+        <Text style={{ fontSize: 18, fontWeight: '700', color: C.text, textAlign: 'center' }}>{prompt}</Text>
+        <Text style={{ fontSize: 12.5, color: C.skyDark, marginTop: 4 }}>{rom}</Text>
+      </Card>
+
+      <View
+        style={{
+          minHeight: 68, borderBottomWidth: 2, borderColor: C.line,
+          flexDirection: 'row', flexWrap: 'wrap', paddingBottom: 8, marginBottom: 16,
+        }}
+      >
+        {chosen.map((idx, pos) => (
+          <Block key={`${idx}-${pos}`} text={tokens[idx]} filled onPress={locked ? undefined : () => setChosen(chosen.filter((_, p) => p !== pos))} />
+        ))}
+      </View>
+
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center' }}>
+        {tokens.map((t, idx) => (
+          <Block
+            key={`${t}-${idx}`}
+            text={t}
+            used={chosen.includes(idx)}
+            onPress={locked ? undefined : () => { setChosen([...chosen, idx]); sayKorean(t); }}
+          />
+        ))}
+      </View>
+
+      <View style={{ flex: 1, minHeight: 16 }} />
+      {!locked ? (
+        <CTA
+          label={nl === 'id' ? 'Periksa' : 'Check'}
+          arrow={false}
+          disabled={chosen.length !== answer.length}
+          onPress={() => onSubmit(chosen.map((i) => tokens[i]).join(' ') === answer.join(' '))}
+        />
+      ) : null}
+    </View>
+  );
+}
+
+/* ---------- 5+1 Chapter Lesson Screen ---------- */
+type StepItem =
+  | { k: 'flash'; w: Word }
+  | { k: 'wordQ'; w: Word; opts: Word[]; ans: number }
+  | { k: 'listenQ'; w: Word; opts: Word[]; ans: number }
+  | { k: 'match' }
+  | { k: 'dialogue' }
+  | { k: 'fill' }
+  | { k: 'grammar' }
+  | { k: 'build'; idx: number }
+  | { k: 'speak'; idx: number };
+
+function buildStepItems(ch: Chapter, step: number): StepItem[] {
+  const ws = ch.words;
+  const makeWordQ = (w: Word, kind: 'wordQ' | 'listenQ'): StepItem => {
+    const others = shuffle(ws.filter((x) => x.ko !== w.ko)).slice(0, 3);
+    const sh = shuffleOptions([w, ...others], 0);
+    return { k: kind, w, opts: sh.options, ans: sh.answer };
+  };
+
+  switch (step) {
+    case 0: // Step 1: New Words (6 flashcards + 4 quizzes)
+      return [
+        { k: 'flash', w: ws[0] }, { k: 'flash', w: ws[1] }, { k: 'flash', w: ws[2] },
+        makeWordQ(ws[0], 'wordQ'), makeWordQ(ws[2], 'wordQ'),
+        { k: 'flash', w: ws[3] }, { k: 'flash', w: ws[4] }, { k: 'flash', w: ws[5] },
+        makeWordQ(ws[3], 'wordQ'), makeWordQ(ws[5], 'wordQ'),
+      ];
+    case 1: // Step 2: Listening & Review
+      return [
+        makeWordQ(ws[0], 'listenQ'),
+        makeWordQ(ws[1], 'listenQ'),
+        makeWordQ(ws[3], 'listenQ'),
+        makeWordQ(ws[4], 'wordQ'),
+        { k: 'match' },
+      ];
+    case 2: // Step 3: Situation Dialogue (Panda + Tiger) & Fill Blank
+      return [{ k: 'dialogue' }, { k: 'fill' }];
+    case 3: // Step 4: Grammar & Sentence Builder
+      return [{ k: 'grammar' }, { k: 'build', idx: 0 }, { k: 'build', idx: 1 }];
+    case 4: // Step 5: AI Speaking & Shadowing
+      return [{ k: 'speak', idx: 0 }, { k: 'speak', idx: 1 }];
+    default: // Step 6: Chapter Test ★ (10 mixed items)
+      return shuffle([
+        makeWordQ(ws[0], 'listenQ'),
+        makeWordQ(ws[1], 'wordQ'),
+        makeWordQ(ws[2], 'listenQ'),
+        makeWordQ(ws[3], 'wordQ'),
+        makeWordQ(ws[4], 'listenQ'),
+        makeWordQ(ws[5], 'wordQ'),
+        { k: 'fill' },
+        { k: 'build', idx: 0 },
+        { k: 'build', idx: 1 },
+        makeWordQ(ws[2], 'wordQ'),
+      ]);
+  }
+}
+
+export function LessonScreen({ track, chapter, step }: { track: Track; chapter: number; step: number }) {
+  const { s, addXp, completeStep, recordMissed } = useStore();
+  const nav = useNav();
+  const nl = s.nl;
+  const ch = useMemo(() => getChapter(track, chapter), [track, chapter]);
+  const items = useMemo(() => buildStepItems(ch, step), [ch, step]);
+
+  const [i, setI] = useState(0);
+  const [lives, setLives] = useState(5);
+  const [correctCount, setCorrectCount] = useState(0);
+  const [gradedCount, setGradedCount] = useState(0);
+  const [res, setRes] = useState<{ ok: boolean; answer?: string } | null>(null);
+  const [picked, setPicked] = useState<number | null>(null);
+  const [speaking, setSpeaking] = useState(false);
+
+  useEffect(() => { preloadSfx(); }, []);
+  useEffect(() => {
+    stopAllSpeech();
+    setRes(null);
+    setPicked(null);
+    setSpeaking(false);
+    const cur = items[i];
+    if (!cur) return;
+    if (cur.k === 'flash') sayKorean(cur.w.ko);
+    if (cur.k === 'listenQ') sayKorean(cur.w.ko);
+  }, [i, items]);
+
+  const cur = items[i];
+  const isExam = step === 5;
+
+  const finishLesson = (finalCorrect: number, finalGraded: number, outOfLives = false) => {
+    const acc = finalGraded > 0 ? Math.round((finalCorrect / finalGraded) * 100) : 100;
+    const passed = !outOfLives && (!isExam || acc >= 70);
+    const xp = passed ? (isExam ? 50 : 25) : 10;
+    if (passed) {
+      completeStep(track, chapter, step);
+      addXp(xp);
+      playSfx('complete', s.sound);
+    } else {
+      playSfx('fail', s.sound);
+    }
+    nav.reset({
+      name: 'complete',
+      xp,
+      acc,
+      passed,
+      title: passed ? tr('amazing', nl) : tr('tryAgain', nl),
+      subtitle: `${TRACK_META[track].name[nl]} · ${nl === 'id' ? `Bab ${chapter}` : `Ch. ${chapter}`} · ${STEP_NAMES[step][nl]}`,
+    });
+  };
+
+  const grade = (ok: boolean, answer?: string, wordId?: string) => {
+    if (res) return;
+    playSfx(ok ? 'correct' : 'wrong', s.sound);
+    if (wordId) recordMissed(wordId, !ok);
+    const nextCorrect = correctCount + (ok ? 1 : 0);
+    const nextGraded = gradedCount + 1;
+    setCorrectCount(nextCorrect);
+    setGradedCount(nextGraded);
+    setRes({ ok, answer });
+    if (!ok) {
+      const nextLives = lives - 1;
+      setLives(nextLives);
+      if (nextLives <= 0) {
+        setTimeout(() => finishLesson(nextCorrect, nextGraded, true), 900);
+      }
+    }
+  };
+
+  const advance = () => {
+    if (i + 1 >= items.length) {
+      finishLesson(correctCount, gradedCount);
+    } else {
+      setI(i + 1);
+    }
+  };
+
+  const dialogueOpts = useMemo(() => shuffleOptions([ch.dialogueQ.answer, ...ch.dialogueQ.distractors], 0), [ch]);
+  const fillOpts = useMemo(() => shuffleOptions([ch.fill.answer, ...ch.fill.distractors], 0), [ch]);
+
+  if (!cur) return null;
+
+  return (
+    <Screen>
+      {/* Top Progress Bar */}
+      <View style={{ paddingHorizontal: 18, paddingTop: 10 }}>
+        <Text style={{ textAlign: 'center', color: C.skyDark, fontSize: 13, fontWeight: '800' }}>
+          {nl === 'id' ? `Bab ${chapter}` : `Ch. ${chapter}`} · Step {step + 1}/6 · {STEP_NAMES[step][nl]}
+        </Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 8 }}>
+          <RoundIcon name="close" size={34} onPress={() => nav.reset({ name: 'tabs', tab: 'learn' })} />
+          <Progress value={(i + (res ? 1 : 0)) / items.length} style={{ flex: 1, marginHorizontal: 12 }} />
+          <Hearts n={lives} />
+        </View>
+      </View>
+
+      <ScrollView contentContainerStyle={{ flexGrow: 1, padding: 18 }}>
+        {cur.k === 'flash' ? (
+          <View style={{ flex: 1, justifyContent: 'center' }}>
+            <Card style={{ padding: 26, alignItems: 'center' }}>
+              <View style={{ backgroundColor: C.skySoft, borderRadius: 10, paddingHorizontal: 10, paddingVertical: 4, marginBottom: 14 }}>
+                <Text style={{ fontSize: 12, fontWeight: '800', color: C.skyDark }}>
+                  {nl === 'id' ? 'KATA BARU · AUDIO PRESISI' : 'NEW WORD · HYBRID AUDIO'}
+                </Text>
+              </View>
+              <Mascot k="tiger_study" width={110} />
+              <Text style={{ fontSize: 38, fontWeight: '800', color: C.text, marginTop: 14 }}>{cur.w.ko}</Text>
+              <Text style={{ fontSize: 16, fontWeight: '700', color: C.skyDark, marginTop: 4 }}>{cur.w.rom}</Text>
+              <Text style={{ fontSize: 19, fontWeight: '700', color: C.text, marginTop: 10, textAlign: 'center' }}>{cur.w.m[nl]}</Text>
+              <View style={{ flexDirection: 'row', gap: 14, marginTop: 18 }}>
+                <SpeakerBtn size={48} onPress={() => sayKorean(cur.w.ko)} />
+                <SpeakerBtn size={48} slow onPress={() => sayKorean(cur.w.ko, { rate: 0.65 })} />
+              </View>
+            </Card>
+            <CTA label={tr('continue', nl)} onPress={advance} style={{ marginTop: 22 }} />
+          </View>
+        ) : cur.k === 'wordQ' ? (
+          <View style={{ flex: 1 }}>
+            <Card style={{ padding: 24, alignItems: 'center', marginBottom: 18, minHeight: 170, justifyContent: 'center' }}>
+              <Text style={{ fontSize: 13.5, color: C.sub, fontWeight: '600' }}>
+                {nl === 'id' ? 'Pilih arti yang tepat' : 'Pick the right meaning'}
+              </Text>
+              <Text style={{ fontSize: 34, fontWeight: '800', color: C.text, marginTop: 8 }}>{cur.w.ko}</Text>
+              <Text style={{ fontSize: 14.5, color: C.skyDark, marginTop: 3 }}>{cur.w.rom}</Text>
+              <View style={{ marginTop: 12 }}>
+                <SpeakerBtn size={40} onPress={() => sayKorean(cur.w.ko)} />
+              </View>
+            </Card>
+            {cur.opts.map((o, idx) => (
+              <Option
+                key={o.id}
+                n={idx + 1}
+                title={o.m[nl]}
+                onPress={res ? undefined : () => { setPicked(idx); grade(idx === cur.ans, cur.opts[cur.ans].m[nl], cur.w.id); }}
+                state={!res ? 'idle' : idx === cur.ans ? 'correct' : idx === picked ? 'wrong' : 'dim'}
+              />
+            ))}
+          </View>
+        ) : cur.k === 'listenQ' ? (
+          <View style={{ flex: 1 }}>
+            <Card style={{ padding: 22, alignItems: 'center', marginBottom: 18 }}>
+              <Mascot k="tiger_listen" width={118} />
+              <Text style={{ fontSize: 14.5, color: C.sub, fontWeight: '600', marginTop: 8, textAlign: 'center' }}>{tr('tapListen', nl)}</Text>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14, marginTop: 12 }}>
+                <BigRound icon="volume-high" size={66} onPress={() => sayKorean(cur.w.ko)} />
+                <SpeakerBtn size={44} slow onPress={() => sayKorean(cur.w.ko, { rate: 0.65 })} />
+              </View>
+            </Card>
+            {cur.opts.map((o, idx) => (
+              <Option
+                key={o.id}
+                n={idx + 1}
+                title={o.ko}
+                sub={res ? `${o.rom} · ${o.m[nl]}` : o.rom}
+                onPress={res ? undefined : () => { setPicked(idx); grade(idx === cur.ans, `${cur.w.ko} (${cur.w.m[nl]})`, cur.w.id); }}
+                state={!res ? 'idle' : idx === cur.ans ? 'correct' : idx === picked ? 'wrong' : 'dim'}
+              />
+            ))}
+          </View>
+        ) : cur.k === 'match' ? (
+          <MatchPairs words={ch.words} nl={nl} onComplete={(ok) => grade(ok, '')} />
+        ) : cur.k === 'dialogue' ? (
+          /* Situation Dialogue with Chinese Panda + 3D Korean Baby Tiger Avatars! */
+          <View style={{ flex: 1 }}>
+            <Card style={{ padding: 14, marginBottom: 14 }}>
+              <Text style={{ fontSize: 12.5, fontWeight: '800', color: C.skyDark }}>
+                {nl === 'id' ? 'DIALOG PANDA & HARIMAU (AUDIO ALAMI)' : 'PANDA & TIGER DIALOGUE (NATURAL AUDIO)'}
+              </Text>
+              <Text style={{ fontSize: 13.5, color: C.sub, marginTop: 3 }}>{tr('tapLines', nl)}</Text>
+            </Card>
+
+            {ch.dialogue.map((line, li) => {
+              const isTiger = line.who === 'tiger';
+              return (
+                <View
+                  key={li}
+                  style={{
+                    flexDirection: 'row', alignItems: 'flex-start',
+                    alignSelf: isTiger ? 'flex-end' : 'flex-start', maxWidth: '94%', marginBottom: 12,
+                  }}
+                >
+                  {!isTiger ? <SpeakerAvatar who="panda" size={48} /> : null}
+                  <View style={{ flexShrink: 1, alignItems: isTiger ? 'flex-end' : 'flex-start' }}>
+                    <Text style={{ fontSize: 11.5, fontWeight: '700', color: C.sub, marginBottom: 3 }}>{line.name}</Text>
+                    <Tap onPress={() => sayKorean(line.ko, { voice: line.voice, zone: 'natural' })}>
+                      <View style={{ backgroundColor: isTiger ? C.skyBubble : '#fff', borderRadius: 16, padding: 12, ...shadow }}>
+                        <Text style={{ fontSize: 16.5, fontWeight: '800', color: C.text }}>{line.ko}</Text>
+                        <Text style={{ fontSize: 11.5, color: C.skyDark, marginTop: 2 }}>{line.rom}</Text>
+                        <Text style={{ fontSize: 12.5, color: C.sub, marginTop: 3 }}>{line.m[nl]}</Text>
+                      </View>
+                    </Tap>
+                  </View>
+                  {isTiger ? <SpeakerAvatar who="tiger" size={48} /> : null}
+                </View>
+              );
+            })}
+
+            <Text style={{ fontSize: 15, fontWeight: '800', color: C.text, marginTop: 10, marginBottom: 10 }}>{ch.dialogueQ.q[nl]}</Text>
+            {dialogueOpts.options.map((opt, idx) => (
+              <Option
+                key={idx}
+                n={idx + 1}
+                title={opt}
+                onPress={res ? undefined : () => { setPicked(idx); grade(idx === dialogueOpts.answer, ch.dialogueQ.answer); }}
+                state={!res ? 'idle' : idx === dialogueOpts.answer ? 'correct' : idx === picked ? 'wrong' : 'dim'}
+              />
+            ))}
+          </View>
+        ) : cur.k === 'fill' ? (
+          <View style={{ flex: 1 }}>
+            <Card style={{ padding: 22, alignItems: 'center', marginBottom: 18 }}>
+              <Text style={{ fontSize: 13.5, fontWeight: '700', color: C.skyDark }}>{tr('fillBlank', nl)}</Text>
+              <Text style={{ fontSize: 22, fontWeight: '800', color: C.text, textAlign: 'center', marginTop: 10, lineHeight: 32 }}>
+                {ch.fill.sentence}
+              </Text>
+              <Text style={{ fontSize: 14, color: C.sub, textAlign: 'center', marginTop: 8 }}>{ch.fill.m[nl]}</Text>
+            </Card>
+            {fillOpts.options.map((opt, idx) => (
+              <Option
+                key={idx}
+                n={idx + 1}
+                title={opt}
+                onPress={res ? undefined : () => { setPicked(idx); grade(idx === fillOpts.answer, ch.fill.answer); }}
+                state={!res ? 'idle' : idx === fillOpts.answer ? 'correct' : idx === picked ? 'wrong' : 'dim'}
+              />
+            ))}
+          </View>
+        ) : cur.k === 'grammar' ? (
+          <View style={{ flex: 1, justifyContent: 'center' }}>
+            <Card style={{ padding: 22 }}>
+              <View style={{ backgroundColor: C.skySoft, alignSelf: 'flex-start', borderRadius: 10, paddingHorizontal: 10, paddingVertical: 4 }}>
+                <Text style={{ fontSize: 12, fontWeight: '800', color: C.skyDark }}>
+                  {nl === 'id' ? 'POLA TATA BAHASA' : 'GRAMMAR FOCUS'}
+                </Text>
+              </View>
+              <Text style={{ fontSize: 28, fontWeight: '800', color: C.skyDark, marginTop: 10 }}>{ch.grammar.pattern}</Text>
+              <Text style={{ fontSize: 18, fontWeight: '800', color: C.text, marginTop: 4 }}>{ch.grammar.title[nl]}</Text>
+              <Text style={{ fontSize: 14.5, color: C.sub, marginTop: 8, lineHeight: 22 }}>{ch.grammar.desc[nl]}</Text>
+              <Tap onPress={() => sayKorean(ch.grammar.example.ko, { zone: 'natural' })} style={{ marginTop: 16 }}>
+                <View style={{ backgroundColor: C.skySoft, borderRadius: 14, padding: 14, flexDirection: 'row', alignItems: 'center' }}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={{ fontSize: 17, fontWeight: '800', color: C.text }}>{ch.grammar.example.ko}</Text>
+                    <Text style={{ fontSize: 12, color: C.skyDark, marginTop: 2 }}>{ch.grammar.example.rom}</Text>
+                    <Text style={{ fontSize: 13.5, color: C.sub, marginTop: 3 }}>{ch.grammar.example.m[nl]}</Text>
+                  </View>
+                  <Ionicons name="volume-high" size={22} color={C.skyDark} />
+                </View>
+              </Tap>
+            </Card>
+            <CTA label={tr('continue', nl)} onPress={advance} style={{ marginTop: 22 }} />
+          </View>
+        ) : cur.k === 'build' ? (
+          <SentenceBuilder
+            key={`build-${cur.idx}`}
+            prompt={ch.builds[cur.idx].prompt[nl]}
+            answer={ch.builds[cur.idx].answer}
+            extras={ch.builds[cur.idx].extras}
+            rom={ch.builds[cur.idx].rom}
+            nl={nl}
+            locked={!!res}
+            onSubmit={(ok) => grade(ok, ch.builds[cur.idx].answer.join(' '))}
+          />
+        ) : (
+          /* AI Speaking & Shadowing */
+          <View style={{ flex: 1, justifyContent: 'center' }}>
+            <Card style={{ padding: 24, alignItems: 'center' }}>
+              <Mascot k="tiger_speak" width={116} />
+              <Text style={{ fontSize: 13.5, color: C.sub, fontWeight: '600', marginTop: 8, textAlign: 'center' }}>{tr('tapSpeak', nl)}</Text>
+              <Text style={{ fontSize: 22, fontWeight: '800', color: C.text, textAlign: 'center', marginTop: 12 }}>
+                {ch.speaks[cur.idx].ko}
+              </Text>
+              <Text style={{ fontSize: 13.5, color: C.skyDark, marginTop: 4 }}>{ch.speaks[cur.idx].rom}</Text>
+              <Text style={{ fontSize: 14.5, color: C.sub, marginTop: 4, textAlign: 'center' }}>{ch.speaks[cur.idx].m[nl]}</Text>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 18 }}>
+                <Wave active={speaking} />
+                <BigRound
+                  icon={speaking ? 'mic' : 'volume-high'}
+                  active={speaking}
+                  onPress={() => {
+                    setSpeaking(true);
+                    sayKorean(ch.speaks[cur.idx].ko, {
+                      zone: 'natural',
+                      onDone: () => setTimeout(() => setSpeaking(false), 600),
+                    });
+                  }}
+                />
+                <Wave active={speaking} flip />
+              </View>
+            </Card>
+            <CTA
+              label={nl === 'id' ? 'Sudah Saya Ucapkan!' : 'I Spoke It Aloud!'}
+              onPress={() => grade(true, '')}
+              style={{ marginTop: 20 }}
+            />
+          </View>
+        )}
+      </ScrollView>
+
+      {res ? <FeedbackBar ok={res.ok} answer={res.answer} nl={nl} onNext={advance} /> : null}
+    </Screen>
+  );
+}
+
+/* ---------- Assessment Runner (3-Chapter Mini Test, Ch.150 Final Exam, Tryout Mock, Review Quiz) ---------- */
+function AssessmentRunner({
+  title,
+  questions,
+  maxWrong,
+  xpReward,
+  onPass,
+  certTrack,
+}: {
+  title: string;
+  questions: QuizQuestion[];
+  maxWrong: number;
+  xpReward: number;
+  onPass?: (acc: number) => void;
+  certTrack?: Track;
+}) {
+  const { s, addXp, recordMissed } = useStore();
+  const nav = useNav();
+  const nl = s.nl;
+  const [i, setI] = useState(0);
+  const [wrong, setWrong] = useState(0);
+  const [picked, setPicked] = useState<number | null>(null);
+
+  const q = questions[i];
+
+  useEffect(() => {
+    stopAllSpeech();
+    if (q?.audio && q.kind === 'listen') sayKorean(q.audio);
+  }, [i, q]);
+
+  const choose = (idx: number) => {
+    if (picked !== null || !q) return;
+    setPicked(idx);
+    const right = idx === q.answer;
+    playSfx(right ? 'correct' : 'wrong', s.sound);
+    if (q.wordId) recordMissed(q.wordId, !right);
+    if (!right) setWrong((w) => w + 1);
+  };
+
+  const next = () => {
+    if (i + 1 < questions.length) {
+      setPicked(null);
+      setI(i + 1);
+      return;
+    }
+    const rightTotal = questions.length - wrong;
+    const acc = Math.round((rightTotal / Math.max(1, questions.length)) * 100);
+    const passed = wrong <= maxWrong;
+    if (passed) {
+      addXp(xpReward);
+      onPass?.(acc);
+      playSfx('perfect', s.sound);
+    } else {
+      playSfx('fail', s.sound);
+    }
+    nav.reset({
+      name: 'complete',
+      xp: passed ? xpReward : 15,
+      acc,
+      passed,
+      title: passed ? tr('amazing', nl) : tr('tryAgain', nl),
+      subtitle: `${title} · ${rightTotal}/${questions.length}`,
+      certTrack: passed ? certTrack : undefined,
+    });
+  };
+
+  if (!q) return null;
+  const right = picked === q.answer;
+
+  return (
+    <Screen>
+      <View style={{ paddingHorizontal: 18, paddingTop: 10 }}>
+        <Text style={{ textAlign: 'center', color: C.skyDark, fontSize: 13.5, fontWeight: '800' }}>{title}</Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 8 }}>
+          <RoundIcon name="close" size={34} onPress={() => nav.back()} />
+          <Progress value={(i + (picked !== null ? 1 : 0)) / questions.length} style={{ flex: 1, marginHorizontal: 12 }} />
+          <Text style={{ fontWeight: '800', color: wrong > maxWrong ? C.heart : C.sub, fontSize: 13 }}>
+            ✕ {wrong}/{maxWrong}
+          </Text>
+        </View>
+      </View>
+
+      <ScrollView contentContainerStyle={{ flexGrow: 1, padding: 18 }}>
+        <Text style={{ textAlign: 'center', color: C.sub, fontSize: 12.5, marginBottom: 8 }}>
+          {i + 1}/{questions.length}
+        </Text>
+        <Card style={{ padding: 22, alignItems: 'center', marginBottom: 16, minHeight: 160, justifyContent: 'center' }}>
+          <Text style={{ fontSize: 16, fontWeight: '700', color: C.text, textAlign: 'center' }}>{q.prompt[nl]}</Text>
+          {q.ko ? <Text style={{ fontSize: 30, fontWeight: '800', color: C.skyDark, marginTop: 10 }}>{q.ko}</Text> : null}
+          {q.rom ? <Text style={{ fontSize: 13.5, color: C.sub, marginTop: 3 }}>{q.rom}</Text> : null}
+          {q.audio ? (
+            <View style={{ marginTop: 12 }}>
+              <SpeakerBtn size={44} onPress={() => sayKorean(q.audio!)} />
+            </View>
+          ) : null}
+        </Card>
+
+        {q.options.map((o, idx) => (
+          <Option
+            key={idx}
+            n={idx + 1}
+            title={o.title}
+            sub={o.sub}
+            onPress={picked === null ? () => choose(idx) : undefined}
+            state={picked === null ? 'idle' : idx === q.answer ? 'correct' : idx === picked ? 'wrong' : 'dim'}
+          />
+        ))}
+      </ScrollView>
+
+      {picked !== null ? (
+        <FeedbackBar ok={right} answer={q.options[q.answer].title} nl={nl} onNext={next} />
+      ) : null}
+    </Screen>
+  );
+}
+
+export function CheckpointScreen({ checkpointId }: { checkpointId: string }) {
+  const { s, set } = useStore();
+  const displayName = useDisplayName();
+  const cp = checkpointById(checkpointId);
+  const questions = useMemo(
+    () => (cp ? buildAssessmentQuestions(cp.track, cp.fromChapter, cp.toChapter, cp.size, s.nl) : []),
+    [cp, s.nl],
+  );
+  if (!cp) return null;
+
+  return (
+    <AssessmentRunner
+      title={cp.title[s.nl]}
+      questions={questions}
+      maxWrong={cp.maxWrong}
+      xpReward={cp.kind === 'final' ? 200 : 60}
+      certTrack={cp.kind === 'final' ? cp.track : undefined}
+      onPass={(acc) => {
+        const nextPassed = s.checkpointsPassed.includes(cp.id) ? s.checkpointsPassed : [...s.checkpointsPassed, cp.id];
+        if (cp.kind === 'final') {
+          const exists = s.certificates.some((c) => c.track === cp.track);
+          const certs = exists
+            ? s.certificates
+            : [
+                ...s.certificates,
+                {
+                  id: `cert-${cp.track}-${Date.now()}`,
+                  track: cp.track,
+                  learnerName: displayName,
+                  issuedAt: new Date().toISOString(),
+                  score: acc,
+                },
+              ];
+          set({ checkpointsPassed: nextPassed, certificates: certs });
+        } else {
+          set({ checkpointsPassed: nextPassed });
+        }
+      }}
+    />
+  );
+}
+
+export function MockExamScreen({ exam, setNum }: { exam: 'TOPIK I' | 'TOPIK II' | 'EPS-TOPIK'; setNum: number }) {
+  const { s, set } = useStore();
+  const track: Track = exam === 'EPS-TOPIK' ? 'eps' : 'topik';
+  const from = exam === 'TOPIK II' ? 61 : 1;
+  const to = exam === 'TOPIK I' ? 60 : 150;
+  const questions = useMemo(() => buildAssessmentQuestions(track, from, to, 20, s.nl, setNum * 7), [track, from, to, s.nl, setNum]);
+
+  return (
+    <AssessmentRunner
+      title={`${exam} · Mock #${setNum}`}
+      questions={questions}
+      maxWrong={6}
+      xpReward={50}
+      onPass={(acc) => {
+        const key = `${exam}:${setNum}`;
+        set({ mockDone: { ...s.mockDone, [key]: Math.max(s.mockDone[key] ?? 0, acc) } });
+      }}
+    />
+  );
+}
+
+export function ReviewQuizScreen() {
+  const { s } = useStore();
+  const words = useMemo(() => s.missedWords.map((id) => lookupWordById(id)).filter((x): x is Word => !!x), [s.missedWords]);
+  const fallback = useMemo(() => getChapter(s.track, s.currentChapter[s.track]).words, [s.track, s.currentChapter]);
+  const pool = words.length ? words : fallback;
+  const questions = useMemo<QuizQuestion[]>(
+    () =>
+      pool.map((w, idx) => {
+        const dist = shuffle(fallback.filter((x) => x.ko !== w.ko)).slice(0, 3);
+        const sh = shuffleOptions([w, ...dist].map((x) => ({ title: x.m[s.nl] })), 0);
+        return {
+          id: `rev-${idx}`,
+          kind: 'meaning',
+          prompt: { id: 'Pilih arti kata yang sedang diulas', en: 'Choose the right meaning' },
+          ko: w.ko,
+          rom: w.rom,
+          audio: w.ko,
+          options: sh.options,
+          answer: sh.answer,
+          wordId: w.id,
+        };
+      }),
+    [pool, fallback, s.nl],
+  );
+
+  return <AssessmentRunner title={tr('reviewTitle', s.nl)} questions={questions} maxWrong={Math.max(2, Math.floor(questions.length / 3))} xpReward={30} />;
+}
+
+/* ---------- Celebration Complete Screen ---------- */
+export function CompleteScreen({
+  xp, acc, passed, title, subtitle, certTrack,
+}: {
+  xp: number; acc: number; passed: boolean; title: string; subtitle: string; certTrack?: Track;
+}) {
+  const { s } = useStore();
+  const nav = useNav();
+  const { height } = useScreenSize();
+  const nl = s.nl;
+
+  return (
+    <View style={{ flex: 1, backgroundColor: C.bg }}>
+      {passed ? (
+        <FullMascot k="tiger_done" maxH={height * 0.44} />
+      ) : (
+        <View style={{ alignItems: 'center', paddingTop: 64 }}>
+          <Mascot k="tiger_study" width={160} />
+        </View>
+      )}
+      <View style={{ paddingHorizontal: 24, marginTop: 14 }}>
+        <Text style={{ fontSize: 28, fontWeight: '800', color: C.skyDark, textAlign: 'center' }}>{title}</Text>
+        <Text style={{ fontSize: 15, color: C.sub, textAlign: 'center', marginTop: 6 }}>{subtitle}</Text>
+
+        <View style={{ flexDirection: 'row', gap: 12, marginTop: 22 }}>
+          <Card style={{ flex: 1, padding: 16, alignItems: 'center' }}>
+            <Text style={{ fontSize: 26, fontWeight: '800', color: C.skyDark }}>+{xp} XP</Text>
+            <Text style={{ fontSize: 12.5, color: C.sub, marginTop: 3 }}>Earned</Text>
+          </Card>
+          <Card style={{ flex: 1, padding: 16, alignItems: 'center' }}>
+            <Text style={{ fontSize: 26, fontWeight: '800', color: passed ? C.green : C.heart }}>{acc}%</Text>
+            <Text style={{ fontSize: 12.5, color: C.sub, marginTop: 3 }}>{nl === 'id' ? 'Akurasi' : 'Accuracy'}</Text>
+          </Card>
+        </View>
+      </View>
+
+      <View style={{ flex: 1 }} />
+      <View style={{ padding: 22, gap: 10 }}>
+        {certTrack ? (
+          <CTA
+            label={nl === 'id' ? 'Lihat Sertifikat Kelulusan!' : 'View Official Certificate!'}
+            icon="ribbon"
+            onPress={() => nav.reset({ name: 'certificates' })}
+          />
+        ) : null}
+        <CTA label={tr('continue', nl)} onPress={() => nav.reset({ name: 'tabs', tab: 'learn' })} />
+      </View>
+    </View>
+  );
+}
