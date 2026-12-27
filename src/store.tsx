@@ -16,7 +16,7 @@ import {
   type SubscriptionState,
 } from './lib/accessControl';
 import { firestoreDb } from './lib/firebase';
-import type { Certificate, NL, Track } from './types';
+import type { Certificate, ChapterGateState, NL, Track } from './types';
 
 export type State = {
   nl: NL;
@@ -44,6 +44,10 @@ export type State = {
   missedWords: string[];
   /** Cumulative mistake counts per wordId (used to prioritize weak words in every Chapter Test) */
   wordMissCounts: Record<string, number>;
+  /** Persistent Ch. 3–150 Chapter Test ★ pass, 60s Conditional Pass & x2 boosted words keyed by `${track}:${ch}` */
+  chapterGates: Record<string, ChapterGateState>;
+  /** Recent Chapter Test ★ 20-Q signatures keyed by `${track}:${ch}` so retakes across reloads stay brand new */
+  chapterTestPrevSigs: Record<string, string[]>;
   /** Tryout mock best scores (`TOPIK I:1` -> 85) */
   mockDone: Record<string, number>;
   /** Completed Hangul groups (0..5) */
@@ -72,6 +76,8 @@ const initial: State = {
   kdramaPassed: [],
   missedWords: [],
   wordMissCounts: {},
+  chapterGates: {},
+  chapterTestPrevSigs: {},
   mockDone: {},
   hangulDone: [],
   certificates: [],
@@ -97,6 +103,8 @@ type Ctx = {
   setTrackChapter: (track: Track, ch: number) => void;
   completeStep: (track: Track, ch: number, stepIdx: number) => void;
   recordMissed: (wordId: string, wrong: boolean) => void;
+  recordChapterGate: (track: Track, ch: number, patch: Partial<ChapterGateState>) => void;
+  saveChapterTestSigs: (track: Track, ch: number, sigs: string[]) => void;
   reset: () => void;
   ready: boolean;
 };
@@ -108,6 +116,8 @@ const StoreCtx = createContext<Ctx>({
   setTrackChapter: () => {},
   completeStep: () => {},
   recordMissed: () => {},
+  recordChapterGate: () => {},
+  saveChapterTestSigs: () => {},
   reset: () => {},
   ready: false,
 });
@@ -123,6 +133,8 @@ function mergeState(raw: Partial<State>): State {
     chapterSteps: { ...(raw.chapterSteps ?? {}) },
     mockDone: { ...(raw.mockDone ?? {}) },
     wordMissCounts: { ...(raw.wordMissCounts ?? {}) },
+    chapterGates: { ...(raw.chapterGates ?? {}) },
+    chapterTestPrevSigs: { ...(raw.chapterTestPrevSigs ?? {}) },
     sub: { ...defaultSubscription(), ...(raw.sub ?? {}) },
   };
 }
@@ -334,10 +346,56 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     });
   };
 
+  const recordChapterGate = (track: Track, ch: number, patch: Partial<ChapterGateState>) => {
+    const key = `${track}:${ch}`;
+    setS((prev) => {
+      const cur: ChapterGateState = prev.chapterGates[key] ?? {
+        passed: false,
+        provisional: false,
+        boostedWordIds: [],
+        rescueUsedCount: 0,
+        lastAttemptAt: 0,
+      };
+      return {
+        ...prev,
+        chapterGates: {
+          ...prev.chapterGates,
+          [key]: { ...cur, ...patch, lastAttemptAt: Date.now() },
+        },
+      };
+    });
+  };
+
+  const saveChapterTestSigs = (track: Track, ch: number, sigs: string[]) => {
+    const key = `${track}:${ch}`;
+    setS((prev) => {
+      const nextMap: Record<string, string[]> = { ...prev.chapterTestPrevSigs, [key]: sigs.slice(0, 24) };
+      // Keep only the 24 most recent chapter keys to stay comfortably under Firestore's 250KB budget
+      const keys = Object.keys(nextMap);
+      if (keys.length > 24) {
+        for (const oldKey of keys.slice(0, keys.length - 24)) delete nextMap[oldKey];
+      }
+      return { ...prev, chapterTestPrevSigs: nextMap };
+    });
+  };
+
   const reset = () => setS(initial);
 
   return (
-    <StoreCtx.Provider value={{ s, set, addXp, setTrackChapter, completeStep, recordMissed, reset, ready }}>
+    <StoreCtx.Provider
+      value={{
+        s,
+        set,
+        addXp,
+        setTrackChapter,
+        completeStep,
+        recordMissed,
+        recordChapterGate,
+        saveChapterTestSigs,
+        reset,
+        ready,
+      }}
+    >
       {children}
     </StoreCtx.Provider>
   );

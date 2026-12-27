@@ -17,7 +17,9 @@ import {
 } from '../data/courses';
 import { getHangulStepItems, type HangulLessonItem } from '../data/hangulCurriculum';
 import { prefetchKoreanAudio } from '../googleTts';
+import { useAudioPreloader, type PreloadAudioItem } from '../hooks/useAudioPreloader';
 import { tr } from '../i18n';
+import { evaluateChapterTest } from '../lib/chapterGate';
 import { shuffle, shuffleOptions } from '../lib/shuffle';
 import { useNav } from '../nav';
 import { playSfx, preloadSfx } from '../sfx';
@@ -580,15 +582,28 @@ export function LessonScreen({ track, chapter, step }: { track: Track; chapter: 
  * - Retake generates a brand-new randomized 20-question set avoiding the previous attempt's questions.
  */
 function CumulativeChapterTestScreen({ track, chapter }: { track: Track; chapter: number }) {
-  const { s, addXp, completeStep, recordMissed, setTrackChapter } = useStore();
+  const { s, addXp, completeStep, recordMissed, recordChapterGate, saveChapterTestSigs, setTrackChapter } = useStore();
   const nav = useNav();
   const { height } = useScreenSize();
   const nl = s.nl;
 
-  const prevSigsRef = useRef<Set<string>>(new Set());
+  const gateKey = `${track}:${chapter}`;
+  const prevGateKey = `${track}:${Math.max(3, chapter - 1)}`;
+  const curGate = s.chapterGates[gateKey];
+  const boostedFromPrev = chapter > 3 ? (s.chapterGates[prevGateKey]?.boostedWordIds ?? []) : [];
+
+  const prevSigsRef = useRef<Set<string>>(new Set(s.chapterTestPrevSigs[gateKey] ?? []));
   const [attempt, setAttempt] = useState(1);
   const [questions, setQuestions] = useState<QuizQuestion[]>(() =>
-    buildCumulativeChapterTest(track, chapter, nl, s.missedWords, s.wordMissCounts),
+    buildCumulativeChapterTest(
+      track,
+      chapter,
+      nl,
+      s.missedWords,
+      s.wordMissCounts,
+      prevSigsRef.current,
+      boostedFromPrev,
+    ),
   );
   const [i, setI] = useState(0);
   const [wrong, setWrong] = useState(0);
@@ -598,11 +613,25 @@ function CumulativeChapterTestScreen({ track, chapter }: { track: Track; chapter
   const [rescueQs, setRescueQs] = useState<QuizQuestion[]>([]);
   const [rescueIdx, setRescueIdx] = useState(0);
   const [rescuePicked, setRescuePicked] = useState<number | null>(null);
-  const [rescueUsed, setRescueUsed] = useState(false);
 
   const q = doneState === 'rescue' ? rescueQs[rescueIdx] : questions[i];
   const livesLeft = Math.max(0, CHAPTER_TEST_MAX_WRONG + 1 - wrong);
   const scopeStart = chapter <= 10 ? Math.max(3, chapter - 2) : 3;
+
+  const preloadItems = useMemo<PreloadAudioItem[]>(
+    () =>
+      questions.map((item) => ({
+        id: item.id,
+        text: item.audio ?? '',
+        zone: (item.audio?.length ?? 0) >= 4 ? 'natural' : 'precise',
+      })),
+    [questions],
+  );
+  useAudioPreloader(preloadItems, i, {
+    enabled: doneState === 'active',
+    dataSaver: s.dataSaver,
+    lookahead: 1,
+  });
 
   useEffect(() => { preloadSfx(); }, []);
   useEffect(() => {
@@ -611,12 +640,7 @@ function CumulativeChapterTestScreen({ track, chapter }: { track: Track; chapter
     if (q.audio && (q.kind === 'listen' || q.kind === 'ox')) {
       sayKorean(q.audio, { zone: q.audio.length >= 4 ? 'natural' : 'precise' });
     }
-    // Prefetch next question's audio (N+1) unless Data Saver is on
-    if (!s.dataSaver && doneState === 'active') {
-      const nextQ = questions[i + 1];
-      if (nextQ?.audio) prefetchKoreanAudio(nextQ.audio, { zone: nextQ.audio.length >= 4 ? 'natural' : 'precise' });
-    }
-  }, [i, rescueIdx, q, doneState, questions, s.dataSaver]);
+  }, [i, rescueIdx, q, doneState]);
 
   const choose = (optIdx: number) => {
     if (!q) return;
@@ -655,10 +679,16 @@ function CumulativeChapterTestScreen({ track, chapter }: { track: Track; chapter
         return;
       }
       // Passed all 3 targeted mini-drill questions => Conditional Soft-Pass!
-      // Keep missed words weighted extra so they return in the next chapter's test.
-      for (const mq of missedQs) {
-        if (mq.wordId) recordMissed(mq.wordId, true);
+      // Keep missed words weighted extra (x2) so they return in the next chapter's test.
+      const boostedIds = Array.from(new Set(missedQs.map((mq) => mq.wordId).filter(Boolean) as string[])).slice(0, 6);
+      for (const wid of boostedIds) {
+        recordMissed(wid, true);
       }
+      recordChapterGate(track, chapter, {
+        passed: true,
+        provisional: true,
+        boostedWordIds: boostedIds,
+      });
       completeStep(track, chapter, 5);
       addXp(45);
       playSfx('complete', s.sound);
@@ -666,8 +696,21 @@ function CumulativeChapterTestScreen({ track, chapter }: { track: Track; chapter
       return;
     }
 
-    // 4 or more wrong => fail & offer 60s targeted mini-drill or fresh 20-Q retake
+    // 4 or more wrong => fail & offer 60s targeted mini-drill (once per chapter) or fresh 20-Q retake
     if (wrong > CHAPTER_TEST_MAX_WRONG) {
+      const sigs = questions.map((item) => item.sig).filter(Boolean) as string[];
+      saveChapterTestSigs(track, chapter, sigs);
+      const evalRes = evaluateChapterTest({
+        chapterId: chapter,
+        wrongCount: wrong,
+        wrongWordIds: missedQs.map((mq) => mq.wordId).filter(Boolean) as string[],
+        rescueUsedCount: curGate?.rescueUsedCount ?? 0,
+      });
+      recordChapterGate(track, chapter, {
+        passed: false,
+        provisional: false,
+        boostedWordIds: evalRes.boostedWordIds,
+      });
       playSfx('fail', s.sound);
       setDoneState('failed');
       return;
@@ -678,6 +721,13 @@ function CumulativeChapterTestScreen({ track, chapter }: { track: Track; chapter
       return;
     }
     // Finished all 20 questions with 0..3 wrong => PASS and unlock next chapter!
+    const sigs = questions.map((item) => item.sig).filter(Boolean) as string[];
+    saveChapterTestSigs(track, chapter, sigs);
+    recordChapterGate(track, chapter, {
+      passed: true,
+      provisional: false,
+      boostedWordIds: [],
+    });
     completeStep(track, chapter, 5);
     addXp(60);
     playSfx(wrong === 0 ? 'perfect' : 'complete', s.sound);
@@ -692,27 +742,37 @@ function CumulativeChapterTestScreen({ track, chapter }: { track: Track; chapter
       return { ...mq, id: `rescue-${idx}`, options: sh.options, answer: sh.answer };
     });
     if (!drill.length) return;
+    recordChapterGate(track, chapter, {
+      rescueUsedCount: (curGate?.rescueUsedCount ?? 0) + 1,
+    });
     setRescueQs(drill);
     setRescueIdx(0);
     setRescuePicked(null);
-    setRescueUsed(true);
     setDoneState('rescue');
   };
 
   const retakeFresh = () => {
     stopAllSpeech();
-    const seen = new Set<string>();
+    const seen = new Set<string>(s.chapterTestPrevSigs[gateKey] ?? []);
     for (const item of questions) {
       if (item.sig) seen.add(item.sig);
     }
     prevSigsRef.current = seen;
-    const nextPaper = buildCumulativeChapterTest(track, chapter, nl, s.missedWords, s.wordMissCounts, seen);
+    saveChapterTestSigs(track, chapter, Array.from(seen).slice(-20));
+    const nextPaper = buildCumulativeChapterTest(
+      track,
+      chapter,
+      nl,
+      s.missedWords,
+      s.wordMissCounts,
+      seen,
+      boostedFromPrev,
+    );
     setQuestions(nextPaper);
     setI(0);
     setWrong(0);
     setPicked(null);
     setMissedQs([]);
-    setRescueUsed(false);
     setAttempt((a) => a + 1);
     setDoneState('active');
   };
@@ -738,6 +798,14 @@ function CumulativeChapterTestScreen({ track, chapter }: { track: Track; chapter
         : causeCounts.fill >= causeCounts.vocab
           ? { id: '📝 Fokus: Konteks & Tata Bahasa', en: '📝 Focus: Context & Particles', count: causeCounts.fill }
           : { id: '📖 Fokus: Makna Kosakata', en: '📖 Focus: Vocabulary Meaning', count: causeCounts.vocab };
+
+    const rescueEval = evaluateChapterTest({
+      chapterId: chapter,
+      wrongCount: wrong,
+      wrongWordIds: missedQs.map((mq) => mq.wordId).filter(Boolean) as string[],
+      rescueUsedCount: curGate?.rescueUsedCount ?? 0,
+    });
+    const canOfferRescue = rescueEval.canRescue;
 
     return (
       <View style={{ flex: 1, backgroundColor: C.bg }}>
@@ -822,7 +890,7 @@ function CumulativeChapterTestScreen({ track, chapter }: { track: Track; chapter
             </>
           ) : (
             <>
-              {!rescueUsed && missedQs.length >= 2 ? (
+              {canOfferRescue ? (
                 <CTA
                   label={nl === 'id' ? '⚡ Latihan Kilat 3 Soal (Lulus Bersyarat)' : '⚡ 60s Mini Drill (3 Qs → Conditional Pass)'}
                   icon="flash"
@@ -834,13 +902,13 @@ function CumulativeChapterTestScreen({ track, chapter }: { track: Track; chapter
                 style={{
                   paddingVertical: 14,
                   borderRadius: 16,
-                  backgroundColor: !rescueUsed && missedQs.length >= 2 ? '#fff' : C.skyDark,
+                  backgroundColor: canOfferRescue ? '#fff' : C.skyDark,
                   borderWidth: 1.5,
                   borderColor: C.skyDark,
                   alignItems: 'center',
                 }}
               >
-                <Text style={{ color: !rescueUsed && missedQs.length >= 2 ? C.skyDark : '#fff', fontWeight: '800', fontSize: 15 }}>
+                <Text style={{ color: canOfferRescue ? C.skyDark : '#fff', fontWeight: '800', fontSize: 15 }}>
                   ↻ {nl === 'id' ? 'Ulangi Ujian (20 Soal Acak Baru)' : 'Retake Exam (New Random 20 Qs)'}
                 </Text>
               </Pressable>

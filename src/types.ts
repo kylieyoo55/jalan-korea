@@ -122,6 +122,27 @@ export type Certificate = {
   score: number;
 };
 
+/** Persistent Ch. 3–150 cumulative Chapter Test ★ pass & 60s Conditional Pass rescue state. */
+export type ChapterGateState = {
+  passed: boolean;
+  provisional: boolean; // true if unlocked via 60s 3-question recovery mini-drill
+  boostedWordIds: string[]; // weak words carried forward with x2 weight into the next chapter's test
+  rescueUsedCount: number; // enforces 1-time 60s rescue limit per chapter
+  lastAttemptAt: number;
+};
+
+/** Local CBT mock exam draft state (auto-saved on every answer/timer tick with 24h expiry). */
+export type CbtDraftState = {
+  examId: string; // e.g. "TOPIK I:1"
+  mode: 'full' | 'quick';
+  secIdx: number;
+  qIdxInSec: number;
+  answers: Record<string, number>;
+  remainingSec: number;
+  audioPlaysUsed: Record<string, number>;
+  updatedAt: number;
+};
+
 export const STEP_NAMES: G[] = [
   { id: 'Kosakata 1', en: 'Word Pack 1' },
   { id: 'Kosakata 2', en: 'Word Pack 2' },

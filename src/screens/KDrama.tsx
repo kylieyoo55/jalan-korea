@@ -3,7 +3,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
-import { prefetchKoreanAudio } from '../googleTts';
+import { useAudioPreloader, type PreloadAudioItem } from '../hooks/useAudioPreloader';
 import { useScreenSize } from '../components/DeviceFrame';
 import { Person } from '../components/Person';
 import {
@@ -263,17 +263,19 @@ function Talk({ sc, onNext }: { sc: DramaScene; onNext: () => void }) {
   const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const end = n >= sc.lines.length;
 
-  // Sliding-window audio preload: warm first 3 lines on episode open, then N+1 & N+2 ahead (skipped in Data Saver)
-  useEffect(() => {
-    if (s.dataSaver) return;
-    const from = n === 0 ? 0 : n;
-    const to = Math.min(sc.lines.length, from + 3);
-    for (let k = from; k < to; k++) {
-      const line = sc.lines[k];
-      if (!line) continue;
-      prefetchKoreanAudio(line.ko, { voice: LOOK_VOICE[sc.cast[line.who].look], zone: 'natural', rate: KDRAMA_SPEECH_RATE });
-    }
-  }, [sc, n, s.dataSaver]);
+  // Sliding-window audio preload via shared useAudioPreloader hook: warm first 3 lines on episode open, then N+1 & N+2
+  const preloadLines = useMemo<PreloadAudioItem[]>(
+    () =>
+      sc.lines.map((line, idx) => ({
+        id: `${sc.id}#${idx}`,
+        text: line.ko,
+        voice: LOOK_VOICE[sc.cast[line.who].look],
+        zone: 'natural',
+        rate: KDRAMA_SPEECH_RATE,
+      })),
+    [sc],
+  );
+  useAudioPreloader(preloadLines, n, { dataSaver: s.dataSaver, lookahead: 2 });
 
   const speak = (i: number) => {
     const l = sc.lines[i];

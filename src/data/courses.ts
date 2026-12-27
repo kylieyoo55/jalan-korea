@@ -619,10 +619,17 @@ export function buildCumulativeChapterTest(
   missedWords: string[],
   wordMissCounts: Record<string, number>,
   avoidSigs: Set<string> = new Set(),
+  boostedWordIds: string[] = [],
 ): QuizQuestion[] {
   const curCh = Math.max(3, Math.min(TOTAL_CHAPTERS, Math.floor(chapter)));
   // Smooth beginner curve: Ch.3–10 caps cumulative scope to the last 3 chapters; Ch.11+ expands to full Ch.3..curCh!
   const startCh = curCh <= 10 ? Math.max(3, curCh - 2) : 3;
+  const boostSet = new Set(boostedWordIds);
+  const scoreWord = (wid: string) => {
+    const base = (missedWords.includes(wid) ? 5 : 0) + (wordMissCounts[wid] ?? 0) * 2;
+    // x2 priority boost for words provisionally rescued on the previous chapter's 60s mini-drill
+    return boostSet.has(wid) ? Math.max(10, base * 2) : base;
+  };
 
   // Gather chapters 3..curCh (cap scan at 36 chapters by sampling earlier ones + always including recent 8 chapters)
   const chapterNums: number[] = [];
@@ -644,7 +651,7 @@ export function buildCumulativeChapterTest(
     const ch = getChapter(track, cNum);
     studiedChapters.push(ch);
     for (const w of ch.words) {
-      const missScore = (missedWords.includes(w.id) ? 5 : 0) + (wordMissCounts[w.id] ?? 0) * 2;
+      const missScore = scoreWord(w.id);
       const prev = byKo.get(w.ko);
       if (!prev || missScore > prev.missScore) {
         byKo.set(w.ko, { w, chNum: cNum, missScore });
@@ -652,15 +659,15 @@ export function buildCumulativeChapterTest(
     }
   }
 
-  // Also ensure any missed word belonging to this track (Ch.3..curCh) is always included even when curCh > 38
-  for (const wid of new Set([...missedWords, ...Object.keys(wordMissCounts)])) {
+  // Also ensure any missed or conditionally-boosted word belonging to this track (Ch.3..curCh) is always included
+  for (const wid of new Set([...missedWords, ...Object.keys(wordMissCounts), ...boostedWordIds])) {
     const m = /^(general|topik|eps)_c(\d+)_w(\d+)$/.exec(wid);
     if (!m || m[1] !== track) continue;
     const cNum = Number(m[2]);
     if (cNum < startCh || cNum > curCh) continue;
     const w = lookupWordById(wid);
     if (!w) continue;
-    const missScore = (missedWords.includes(wid) ? 5 : 0) + (wordMissCounts[wid] ?? 0) * 2;
+    const missScore = scoreWord(wid);
     if (missScore <= 0) continue;
     const prev = byKo.get(w.ko);
     if (!prev || missScore > prev.missScore) {

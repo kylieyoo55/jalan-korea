@@ -106,7 +106,7 @@ module.exports = async function handler(req, res) {
   }
 
   const params = req.method === 'GET' ? req.query || {} : req.body || {};
-  const rawText = String(params.t ?? params.text ?? '').trim();
+  const rawText = String(params.t ?? params.text ?? '').trim().normalize('NFC');
   const zone = String(params.z ?? params.zone ?? 'natural') === 'precise' ? 'precise' : 'natural';
   const voiceKey = String(params.v ?? params.voice ?? 'f1');
   const voice = Object.prototype.hasOwnProperty.call(CHIRP3_VOICES, voiceKey) ? voiceKey : 'f1';

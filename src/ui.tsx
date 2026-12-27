@@ -190,7 +190,16 @@ const PITCH: Record<Voice, number> = {
  */
 export function sayKorean(
   text: string,
-  opts?: { rate?: number; voice?: Voice; zone?: AudioZone; onStart?: () => void; onDone?: () => void },
+  opts?: {
+    rate?: number;
+    voice?: Voice;
+    zone?: AudioZone;
+    /** When true (e.g. CBT Listening 2/2 limit), network/TTS failures invoke `onFail` instead of silently deducting a play via device fallback. */
+    strictAudio?: boolean;
+    onStart?: () => void;
+    onDone?: () => void;
+    onFail?: () => void;
+  },
 ) {
   if (!text.trim()) { opts?.onDone?.(); return; }
   const zone = resolveAudioZone(text, opts?.zone ?? 'auto');
@@ -202,6 +211,10 @@ export function sayKorean(
   const deviceFallback = () => {
     cancelGoogleTts();
     stopAudioPlayer();
+    if (opts?.strictAudio) {
+      opts.onFail?.();
+      return;
+    }
     opts?.onStart?.();
     if (Platform.OS === 'web') sayWebKorean(text, rate, pitch, opts?.onDone, voice, zone === 'precise');
     else sayNativeKorean(text, rate, pitch, opts?.onDone, voice);

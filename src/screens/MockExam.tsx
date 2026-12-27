@@ -3,7 +3,6 @@
 // playback with real 2-play limit, visual Korean safety signs/notices/tables/payslips,
 // official 200-point grading (1~6급 / EPS PASS ≥110), and full transcript + explanation review.
 import { Ionicons } from '@expo/vector-icons';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import {
@@ -15,11 +14,13 @@ import {
   type ExamKind,
   type MockExamPaper,
 } from '../data/mockExams';
-import { prefetchKoreanAudio } from '../googleTts';
+import { useAudioPreloader, type PreloadAudioItem } from '../hooks/useAudioPreloader';
+import { clearCbtDraftLocal, loadCbtDraftLocal, useAutoSaveCbtDraft } from '../hooks/useCbtDraft';
 import { useNav } from '../nav';
 import { playSfx } from '../sfx';
 import { useStore } from '../store';
 import { C, shadow } from '../theme';
+import type { CbtDraftState } from '../types';
 import { CTA, Card, Screen, sayKorean, stopAllSpeech } from '../ui';
 
 const CIRCLED = ['①', '②', '③', '④'] as const;
@@ -154,6 +155,7 @@ function ListeningAudioPlayer({
 }) {
   const [playing, setPlaying] = useState(false);
   const [activeTurn, setActiveTurn] = useState<number>(-1);
+  const [audioErr, setAudioErr] = useState(false);
   const runRef = useRef(0);
   const turns = useMemo(() => parseListeningTurns(q.audio ?? ''), [q.audio]);
   const locked = enforceLimit && playsUsed >= MAX_PLAYS && !playing;
@@ -168,6 +170,7 @@ function ListeningAudioPlayer({
 
   useEffect(() => {
     stopPlayback();
+    setAudioErr(false);
     return () => {
       runRef.current += 1;
       stopAllSpeech();
@@ -180,6 +183,7 @@ function ListeningAudioPlayer({
       return;
     }
     if (locked || !turns.length) return;
+    setAudioErr(false);
     const myRun = ++runRef.current;
     let countedThisRun = false;
     setPlaying(true);
@@ -197,6 +201,7 @@ function ListeningAudioPlayer({
         voice: turn.who === 'm' ? 'm1' : 'f1',
         zone: 'natural',
         rate: 0.92,
+        strictAudio: enforceLimit,
         // Only deduct 1 from the official 2/2 play limit once audio actually loads & starts playing!
         onStart: () => {
           if (runRef.current !== myRun) return;
@@ -204,6 +209,12 @@ function ListeningAudioPlayer({
             countedThisRun = true;
             onStartPlay();
           }
+        },
+        onFail: () => {
+          if (runRef.current !== myRun) return;
+          setPlaying(false);
+          setActiveTurn(-1);
+          setAudioErr(true);
         },
         onDone: () => {
           if (runRef.current !== myRun) return;
@@ -259,6 +270,27 @@ function ListeningAudioPlayer({
           </View>
         </View>
       </View>
+
+      {/* Network / TTS failure retry banner — explicitly reassures learner that 2/2 count was NOT deducted */}
+      {audioErr ? (
+        <View
+          style={{
+            marginTop: 10,
+            borderRadius: 10,
+            backgroundColor: '#FFFBEB',
+            borderWidth: 1,
+            borderColor: '#FCD34D',
+            paddingHorizontal: 10,
+            paddingVertical: 7,
+          }}
+        >
+          <Text style={{ fontSize: 12, fontWeight: '700', color: '#92400E' }}>
+            ⚠️ {nl === 'id'
+              ? 'Gagal memuat audio (jaringan lambat). Kuota 2/2 TIDAK berkurang — ketuk lagi untuk memutar.'
+              : 'Audio failed to load (network issue). Your 2/2 play count was NOT deducted — tap to retry.'}
+          </Text>
+        </View>
+      ) : null}
 
       {/* Active turn speaker pills while playing (does NOT spoil transcript during live exam!) */}
       {turns.length > 1 ? (
@@ -317,30 +349,17 @@ export function MockExamScreen({ exam, setNum }: { exam: ExamKind; setNum: numbe
   const [confirmExit, setConfirmExit] = useState(false);
   const [reviewFilter, setReviewFilter] = useState<'wrong' | 'all'>('wrong');
   const [secLeft, setSecLeft] = useState(0);
-  const draftKey = `jalankorea.cbt.draft.v1.${exam}.${setNum}`;
-  type DraftState = {
-    mode: 'full' | 'quick';
-    secIdx: number;
-    qIdxInSec: number;
-    answers: Record<string, number>;
-    playCounts: Record<string, number>;
-    secLeft: number;
-    savedAt: number;
-  };
-  const [savedDraft, setSavedDraft] = useState<DraftState | null>(null);
+  const examId = `${exam}:${setNum}`;
+  const [savedDraft, setSavedDraft] = useState<CbtDraftState | null>(null);
   const savedScoreRef = useRef(false);
   const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
 
-  // Load any locally saved CBT draft (survives app close or weak mobile signal!)
+  // Load any locally saved CBT draft (24h TTL — survives app close or weak mobile signal!)
   useEffect(() => {
-    AsyncStorage.getItem(draftKey)
-      .then((raw) => {
-        if (!raw) return;
-        const parsed = JSON.parse(raw) as DraftState;
-        if (parsed && parsed.secLeft > 0) setSavedDraft(parsed);
-      })
-      .catch(() => {});
-  }, [draftKey]);
+    void loadCbtDraftLocal(examId).then((draft) => {
+      if (draft) setSavedDraft(draft);
+    });
+  }, [examId]);
 
   const sectionQuestions = useMemo(() => {
     return paper.sections.map((sec) => paper.questions.filter((q) => q.sec === sec.sec));
@@ -357,24 +376,60 @@ export function MockExamScreen({ exam, setNum }: { exam: ExamKind; setNum: numbe
     return offset + qIdxInSec + 1;
   }, [secIdx, qIdxInSec, sectionQuestions]);
 
-  // Sliding-window audio preload (N+1 and N+2) during Listening section (skipped in Data Saver mode)
-  useEffect(() => {
-    if (phase !== 'exam' || s.dataSaver || activeSpec.sec !== 'L') return;
-    for (const offset of [0, 1, 2]) {
-      const target = activeQs[qIdxInSec + offset];
-      if (!target?.audio) continue;
-      for (const turn of parseListeningTurns(target.audio)) {
-        prefetchKoreanAudio(turn.text, { voice: turn.who === 'm' ? 'm1' : 'f1', zone: 'natural', rate: 0.92 });
-      }
+  // Sliding-window audio preload (N+1 and N+2) via reusable useAudioPreloader hook (skipped in Data Saver mode)
+  const listeningPreloadItems = useMemo<PreloadAudioItem[]>(() => {
+    if (activeSpec.sec !== 'L') return [];
+    const list: PreloadAudioItem[] = [];
+    for (const qItem of activeQs) {
+      if (!qItem.audio) continue;
+      const turns = parseListeningTurns(qItem.audio);
+      turns.forEach((turn, tIdx) => {
+        list.push({
+          id: `${qItem.id}#${tIdx}`,
+          text: turn.text,
+          voice: turn.who === 'm' ? 'm1' : 'f1',
+          zone: 'natural',
+          rate: 0.92,
+        });
+      });
     }
-  }, [phase, s.dataSaver, activeSpec.sec, activeQs, qIdxInSec]);
+    return list;
+  }, [activeSpec.sec, activeQs]);
+
+  const currentTurnOffset = useMemo(() => {
+    if (activeSpec.sec !== 'L') return 0;
+    let offset = 0;
+    for (let idx = 0; idx < qIdxInSec && idx < activeQs.length; idx++) {
+      const a = activeQs[idx]?.audio;
+      if (a) offset += parseListeningTurns(a).length;
+    }
+    return offset;
+  }, [activeSpec.sec, activeQs, qIdxInSec]);
+
+  useAudioPreloader(listeningPreloadItems, currentTurnOffset, {
+    enabled: phase === 'exam' && activeSpec.sec === 'L',
+    dataSaver: s.dataSaver,
+    lookahead: 6, // covers current question + N+1 and N+2 multi-turn dialogues
+  });
 
   // Persist active CBT exam progress locally so answers & remaining time never vanish on disconnect
-  useEffect(() => {
-    if (phase !== 'exam' || secLeft <= 0) return;
-    const payload: DraftState = { mode, secIdx, qIdxInSec, answers, playCounts, secLeft, savedAt: Date.now() };
-    AsyncStorage.setItem(draftKey, JSON.stringify(payload)).catch(() => {});
-  }, [phase, draftKey, mode, secIdx, qIdxInSec, answers, playCounts, secLeft]);
+  const liveDraft = useMemo<CbtDraftState | null>(
+    () =>
+      phase === 'exam' && secLeft > 0
+        ? {
+            examId,
+            mode,
+            secIdx,
+            qIdxInSec,
+            answers,
+            remainingSec: secLeft,
+            audioPlaysUsed: playCounts,
+            updatedAt: Date.now(),
+          }
+        : null,
+    [phase, examId, mode, secIdx, qIdxInSec, answers, secLeft, playCounts],
+  );
+  useAutoSaveCbtDraft(liveDraft);
 
   // Finish and grade the exam
   const submitExam = useCallback(() => {
@@ -382,7 +437,7 @@ export function MockExamScreen({ exam, setNum }: { exam: ExamKind; setNum: numbe
     setPhase('result');
     setOmrOpen(false);
     setSavedDraft(null);
-    AsyncStorage.removeItem(draftKey).catch(() => {});
+    void clearCbtDraftLocal(examId);
     if (!savedScoreRef.current) {
       savedScoreRef.current = true;
       const lQs = paper.questions.filter((q) => q.sec === 'L');
@@ -398,7 +453,7 @@ export function MockExamScreen({ exam, setNum }: { exam: ExamKind; setNum: numbe
       addXp(res.passed ? 80 : 40);
       playSfx(res.passed ? 'complete' : 'fail', s.sound);
     }
-  }, [paper, answers, exam, setNum, draftKey, s.mockDone, s.sound, set, addXp]);
+  }, [paper, answers, exam, setNum, examId, s.mockDone, s.sound, set, addXp]);
 
   // Move to next section or submit if last section
   const advanceSection = useCallback(() => {
@@ -439,7 +494,7 @@ export function MockExamScreen({ exam, setNum }: { exam: ExamKind; setNum: numbe
   const startExam = () => {
     savedScoreRef.current = false;
     setSavedDraft(null);
-    AsyncStorage.removeItem(draftKey).catch(() => {});
+    void clearCbtDraftLocal(examId);
     setAnswers({});
     setPlayCounts({});
     setSecIdx(0);
@@ -457,8 +512,8 @@ export function MockExamScreen({ exam, setNum }: { exam: ExamKind; setNum: numbe
     setSecIdx(savedDraft.secIdx);
     setQIdxInSec(savedDraft.qIdxInSec);
     setAnswers(savedDraft.answers ?? {});
-    setPlayCounts(savedDraft.playCounts ?? {});
-    setSecLeft(Math.max(15, savedDraft.secLeft));
+    setPlayCounts(savedDraft.audioPlaysUsed ?? {});
+    setSecLeft(Math.max(15, savedDraft.remainingSec));
     setOmrOpen(false);
     setConfirmExit(false);
     setPhase('exam');
@@ -628,8 +683,8 @@ export function MockExamScreen({ exam, setNum }: { exam: ExamKind; setNum: numbe
               </Text>
               <Text style={{ fontSize: 12, color: '#047857', marginTop: 3 }}>
                 {nl === 'id'
-                  ? `Terjawab ${Object.keys(savedDraft.answers ?? {}).length} soal · Sisa waktu ${fmtClock(savedDraft.secLeft)}`
-                  : `${Object.keys(savedDraft.answers ?? {}).length} answered · ${fmtClock(savedDraft.secLeft)} remaining`}
+                  ? `Terjawab ${Object.keys(savedDraft.answers ?? {}).length} soal · Sisa waktu ${fmtClock(savedDraft.remainingSec)}`
+                  : `${Object.keys(savedDraft.answers ?? {}).length} answered · ${fmtClock(savedDraft.remainingSec)} remaining`}
               </Text>
               <CTA
                 label={nl === 'id' ? 'Lanjutkan Ujian Tersimpan' : 'Resume Saved Exam'}

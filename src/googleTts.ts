@@ -45,7 +45,7 @@ const JAMO_SPEECH: Record<string, string> = {
 };
 
 export function normalizeKoreanSpeech(text: string): string {
-  const t = text.trim();
+  const t = text.trim().normalize('NFC');
   if (t.length === 1 && JAMO_SPEECH[t]) return JAMO_SPEECH[t];
   return t
     .replace(/[\u3131-\u3163]/g, (ch) => JAMO_SPEECH[ch] ?? ch)
