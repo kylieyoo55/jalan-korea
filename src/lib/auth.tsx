@@ -130,6 +130,7 @@ type AuthCtx = {
   enabled: boolean;
   authError: string | null;
   clearAuthError: () => void;
+  getIdToken: () => Promise<string | undefined>;
 };
 
 const Ctx = createContext<AuthCtx>({
@@ -139,6 +140,7 @@ const Ctx = createContext<AuthCtx>({
   enabled: false,
   authError: null,
   clearAuthError: () => {},
+  getIdToken: async () => undefined,
 });
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
@@ -177,8 +179,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const devEmail = __DEV__ ? process.env.EXPO_PUBLIC_DEV_ADMIN_EMAIL : undefined;
   const isAdmin = !!uid && (adminOf === uid || (!!devEmail && session?.user.email === devEmail));
 
+  const getIdToken = async () => {
+    const u = firebaseAuth?.currentUser;
+    if (!u) return undefined;
+    return u.getIdToken(true).catch(() => undefined);
+  };
+
   return (
-    <Ctx.Provider value={{ session, ready, isAdmin, enabled: firebaseEnabled, authError, clearAuthError }}>
+    <Ctx.Provider value={{ session, ready, isAdmin, enabled: firebaseEnabled, authError, clearAuthError, getIdToken }}>
       {children}
     </Ctx.Provider>
   );

@@ -53,7 +53,7 @@ export function NativeScreen() {
         <Header title={tr('welcomeTitle', nl)} sub={tr('speakTitle', nl)} />
         <Card style={{ marginHorizontal: 22, marginTop: 46 }}>
           <Stage height={134} pop={44}>
-            <Mascot k="tiger_wave" width={136} style={{ marginBottom: 2 }} />
+            <Mascot k="tiger_main" width={196} style={{ marginBottom: 0 }} />
             <Bubble text="안녕하세요!" style={{ left: 12, top: 10 }} />
             <Bubble text={nl === 'id' ? 'Halo!' : 'Hello!'} style={{ right: 14, top: 10 }} />
           </Stage>

@@ -1,4 +1,4 @@
-// Flags & pastel sky-blue mascot stage cards (Momoring card staging, Jalan Korea sky theme).
+// Flags & soft milky pastel sky-blue mascot stage cards (Momoring exact design flow).
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import React from 'react';
@@ -40,7 +40,7 @@ export function Bubble({ text, style, big }: { text: string; style: object; big?
       style={[
         {
           position: 'absolute', backgroundColor: '#fff', borderRadius: 16, paddingHorizontal: 12, paddingVertical: 6,
-          shadowColor: C.shadow, shadowOpacity: 0.22, shadowRadius: 8, shadowOffset: { width: 0, height: 3 }, elevation: 3, zIndex: 5,
+          shadowColor: C.shadow, shadowOpacity: 0.16, shadowRadius: 8, shadowOffset: { width: 0, height: 3 }, elevation: 3, zIndex: 5,
         },
         style,
       ]}
@@ -54,8 +54,8 @@ export function Stage({ height, pop, children }: { height: number; pop: number; 
   return (
     <View style={{ height }}>
       <LinearGradient
-        colors={['#E0F2FE', '#BAE6FD']}
-        style={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, borderTopLeftRadius: 18, borderTopRightRadius: 18 }}
+        colors={['#EAF4FB', '#D9ECF8']}
+        style={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, borderTopLeftRadius: 20, borderTopRightRadius: 20 }}
       />
       <View style={{ position: 'absolute', left: 0, right: 0, bottom: 0, top: -pop, alignItems: 'center', justifyContent: 'flex-end' }}>
         {children}
@@ -76,7 +76,7 @@ export function ExamArt({ height = 148, pop = 42 }: { height?: number; pop?: num
         />
       </View>
       <Image source={IMG.prop_books.src} style={{ position: 'absolute', left: 18, bottom: 10, width: 58, aspectRatio: IMG.prop_books.ar }} />
-      <Ionicons name="sparkles" size={22} color="#F59E0B" style={{ position: 'absolute', right: 26, top: pop + 8 }} />
+      <Ionicons name="sparkles" size={22} color="#F0B94B" style={{ position: 'absolute', right: 26, top: pop + 8 }} />
     </Stage>
   );
 }

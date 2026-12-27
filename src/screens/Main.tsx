@@ -22,8 +22,9 @@ import { googleTtsOn } from '../googleTts';
 import { tr } from '../i18n';
 import type { ImgKey } from '../images';
 import { signOut, useAuth } from '../lib/auth';
+import { planLabel } from '../lib/accessControl';
 import { Tab, useNav } from '../nav';
-import { todayIdx, useDisplayName, useStore } from '../store';
+import { todayIdx, useDisplayName, useStore, useSubscription } from '../store';
 import { C, shadow } from '../theme';
 import { STEP_NAMES, TRACK_META, type Track } from '../types';
 import { CTA, Card, ExamChip, Img, Mascot, Progress, Screen, SpeakerBtn, Tap, sayKorean, st } from '../ui';
@@ -149,22 +150,12 @@ function ChapterRoadmap({
   return (
     <View
       onLayout={(e) => setW(e.nativeEvent.layout.width)}
-      style={{
-        marginTop: 14, marginHorizontal: 14, height: H,
-        backgroundColor: '#F8FDFF', borderRadius: 24, borderWidth: 1, borderColor: C.lineSoft, overflow: 'hidden', ...shadow,
-      }}
+      style={{ marginTop: 12, marginHorizontal: 10, height: H }}
     >
       {/* Subtle floating white clouds matching user roadmap mockup */}
-      <Ionicons name="cloud" size={58} color="rgba(186,230,253,0.45)" style={{ position: 'absolute', left: -12, top: 185 }} />
-      <Ionicons name="cloud" size={70} color="rgba(186,230,253,0.42)" style={{ position: 'absolute', right: -16, top: 310 }} />
-      <Ionicons name="cloud" size={54} color="rgba(186,230,253,0.42)" style={{ position: 'absolute', left: -10, bottom: 110 }} />
-
-      <View style={{ paddingTop: 14, paddingHorizontal: 16, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-        <Text style={{ fontSize: 13, fontWeight: '800', color: C.skyDark }}>
-          {nl === 'id' ? `PETA BAB ${chapterNum} (5+1 LANGKAH)` : `CHAPTER ${chapterNum} ROADMAP (5+1)`}
-        </Text>
-        <Text style={{ fontSize: 12, fontWeight: '700', color: C.sub }}>{done}/6</Text>
-      </View>
+      <Ionicons name="cloud" size={64} color="rgba(255,255,255,0.85)" style={{ position: 'absolute', left: -6, top: 185 }} />
+      <Ionicons name="cloud" size={76} color="rgba(255,255,255,0.82)" style={{ position: 'absolute', right: -10, top: 310 }} />
+      <Ionicons name="cloud" size={58} color="rgba(255,255,255,0.85)" style={{ position: 'absolute', left: -4, bottom: 110 }} />
 
       {w > 0 ? (
         <Svg width={w} height={H} style={{ position: 'absolute', left: 0, top: 0 }}>
@@ -175,8 +166,8 @@ function ChapterRoadmap({
               <Path
                 key={i}
                 d={`M${p.x} ${p.y} C${mx} ${p.y} ${mx} ${q.y} ${q.x} ${q.y}`}
-                stroke={i < done ? '#38BDF8' : '#CFE9FB'}
-                strokeWidth={5.5}
+                stroke={i < done ? '#7ABDE0' : '#D4E7F5'}
+                strokeWidth={5}
                 strokeLinecap="round"
                 fill="none"
               />
@@ -377,6 +368,7 @@ function ChapterStrip({ track }: { track: Track }) {
 export function HomeScreen() {
   const displayName = useDisplayName();
   const { s } = useStore();
+  const { trialActive, trialDaysLeft } = useSubscription();
   const nav = useNav();
   const ins = useSafeAreaInsets();
   const { isTablet } = useLayoutMode();
@@ -395,8 +387,8 @@ export function HomeScreen() {
   return (
     <View style={{ flex: 1, backgroundColor: C.bg }}>
       <ScrollView contentContainerStyle={{ paddingBottom: 28 }} showsVerticalScrollIndicator={false}>
-        {/* Pastel Sky Blue Hero Header with Waving 3D Korean Baby Tiger */}
-        <LinearGradient colors={[C.headerFrom, C.headerTo]} style={{ paddingTop: ins.top, borderBottomLeftRadius: 30, borderBottomRightRadius: 30, overflow: 'hidden' }}>
+        {/* Pastel Sky Blue Hero Header with Waving Convenience Store Tiger */}
+        <LinearGradient colors={[C.headerFrom, C.headerTo]} style={{ paddingTop: ins.top, borderBottomLeftRadius: 28, borderBottomRightRadius: 28, overflow: 'hidden' }}>
           <View onLayout={(e) => setHeroW(e.nativeEvent.layout.width)} style={{ width: '100%', height: isTablet ? 236 : 208 }}>
             {heroW > 0 ? (
               <View style={{ position: 'absolute', right: isTablet ? 22 : 12, bottom: -4 }}>
@@ -404,7 +396,7 @@ export function HomeScreen() {
               </View>
             ) : null}
           </View>
-          <LinearGradient colors={['rgba(56,189,248,0)', 'rgba(2,132,199,0.34)']} style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: 48 }} />
+          <LinearGradient colors={['rgba(114,183,220,0)', 'rgba(93,166,208,0.32)']} style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: 46 }} />
 
           {/* Top bar */}
           <View style={{ position: 'absolute', top: ins.top + 10, left: 16, right: 16, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -445,17 +437,32 @@ export function HomeScreen() {
           </Card>
         </View>
 
+        {/* 7-day Reverse Trial badge banner (identical to Momoring, in Milky Pastel Sky Blue) */}
+        {trialActive ? (
+          <Pressable onPress={() => nav.push({ name: 'pricing', reason: 'upgrade', recommended: 'pro' })} style={{ marginHorizontal: 16, marginTop: 12 }}>
+            <View style={{ backgroundColor: C.skySoft, borderWidth: 1, borderColor: C.skyPastel, borderRadius: 16, paddingHorizontal: 14, paddingVertical: 10, flexDirection: 'row', alignItems: 'center' }}>
+              <Text style={{ fontSize: 16, marginRight: 8 }}>🎁</Text>
+              <Text style={{ flex: 1, fontSize: 12.5, fontWeight: '700', color: C.skyDark, lineHeight: 17 }}>
+                {nl === 'id'
+                  ? `Uji Coba Pro Gratis D-${trialDaysLeft} · Akses penuh tanpa kartu kredit`
+                  : `Pro Free Trial D-${trialDaysLeft} · Full access, no card required`}
+              </Text>
+              <Ionicons name="chevron-forward" size={16} color={C.skyDark} />
+            </View>
+          </Pressable>
+        ) : null}
+
         {/* Hangul Starter Lab quick card (Zone A precise audio) */}
         <Tap onPress={() => nav.push({ name: 'hangul' })} style={{ marginHorizontal: 16, marginTop: 14 }}>
-          <Card style={{ padding: 13, flexDirection: 'row', alignItems: 'center', backgroundColor: '#F0F9FF', borderColor: C.skyPastel }}>
-            <View style={{ width: 44, height: 44, borderRadius: 14, backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center', marginRight: 12 }}>
+          <Card style={{ padding: 13, flexDirection: 'row', alignItems: 'center' }}>
+            <View style={{ width: 44, height: 44, borderRadius: 14, backgroundColor: C.skySoft, alignItems: 'center', justifyContent: 'center', marginRight: 12 }}>
               <Text style={{ fontSize: 21, fontWeight: '800', color: C.skyDark }}>가</Text>
             </View>
             <View style={{ flex: 1 }}>
-              <Text style={{ fontSize: 15, fontWeight: '800', color: C.text }}>{tr('hangulLab', nl)}</Text>
-              <Text style={{ fontSize: 12, color: C.sub, marginTop: 1 }}>{tr('hangulLabSub', nl)}</Text>
+              <Text style={{ fontSize: 15, fontWeight: '700', color: C.text }}>{tr('hangulLab', nl)}</Text>
+              <Text style={{ fontSize: 12.5, color: C.sub, marginTop: 1 }}>{tr('hangulLabSub', nl)}</Text>
             </View>
-            <Ionicons name="chevron-forward" size={20} color={C.skyDark} />
+            <Ionicons name="chevron-forward" size={20} color={C.muted} />
           </Card>
         </Tap>
 
@@ -687,6 +694,7 @@ export function TryoutScreen() {
 export function ProfileScreen() {
   const { s, set, reset } = useStore();
   const { session } = useAuth();
+  const { plan, trialActive, trialDaysLeft } = useSubscription();
   const displayName = useDisplayName();
   const nav = useNav();
   const nl = s.nl;
@@ -762,6 +770,33 @@ export function ProfileScreen() {
             <Text style={{ fontSize: 13.5, fontWeight: '700', color: C.skyDark }}>
               {nl === 'id' ? 'Bahasa Indonesia' : 'English'}
             </Text>
+          </Pressable>
+
+          <Pressable
+            onPress={() => nav.push({ name: 'pricing' })}
+            style={{ flexDirection: 'row', alignItems: 'center', padding: 14, borderBottomWidth: 1, borderBottomColor: C.lineSoft }}
+          >
+            <Ionicons name="sparkles-outline" size={20} color={C.skyDark} style={{ marginRight: 12 }} />
+            <Text style={{ flex: 1, fontSize: 15, fontWeight: '600', color: C.text }}>
+              {nl === 'id' ? 'Paket & Langganan (Plans)' : 'Subscription & Plans'}
+            </Text>
+            <View style={{ backgroundColor: C.skySoft, borderRadius: 8, paddingHorizontal: 8, paddingVertical: 3, marginRight: 6 }}>
+              <Text style={{ fontSize: 11.5, fontWeight: '800', color: C.skyDark }}>
+                {trialActive ? `Trial D-${trialDaysLeft}` : planLabel(plan)}
+              </Text>
+            </View>
+            <Ionicons name="chevron-forward" size={18} color={C.muted} />
+          </Pressable>
+
+          <Pressable
+            onPress={() => nav.push({ name: 'parentReport' })}
+            style={{ flexDirection: 'row', alignItems: 'center', padding: 14, borderBottomWidth: 1, borderBottomColor: C.lineSoft }}
+          >
+            <Ionicons name="bar-chart-outline" size={20} color={C.skyDark} style={{ marginRight: 12 }} />
+            <Text style={{ flex: 1, fontSize: 15, fontWeight: '600', color: C.text }}>
+              {nl === 'id' ? 'Laporan Belajar Mingguan' : 'Weekly Parent Report'}
+            </Text>
+            <Ionicons name="chevron-forward" size={18} color={C.muted} />
           </Pressable>
 
           <Pressable

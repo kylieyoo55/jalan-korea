@@ -1,4 +1,5 @@
 import { createContext, useContext } from 'react';
+import type { PaywallReason } from './lib/accessControl';
 import type { Track } from './types';
 
 export type Tab = 'learn' | 'review' | 'kdrama' | 'tryout' | 'profile';
@@ -16,6 +17,8 @@ export type Route =
   | { name: 'complete'; xp: number; acc: number; passed: boolean; title: string; subtitle: string; certTrack?: Track }
   | { name: 'kdramaGroup'; group: number }
   | { name: 'kdramaScene'; id: string }
+  | { name: 'pricing'; reason?: PaywallReason; recommended?: 'pro' | 'plus' }
+  | { name: 'parentReport' }
   | { name: 'certificates' };
 
 export type Nav = {

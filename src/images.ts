@@ -1,13 +1,14 @@
 // Image asset registry for Jalan Korea v2.0 (measured pixel-exact aspect ratios).
 export const IMG = {
-  // Cute 3D Korean Baby Tiger mascot suite
-  tiger_wave: { src: require('../assets/img/tiger_wave.png'), ar: 0.7783 },
+  // User's exact Convenience Store Tiger + matching mascot pose suite
+  tiger_main: { src: require('../assets/img/tiger_main.png'), ar: 1.0 },
+  tiger_wave: { src: require('../assets/img/tiger_wave.png'), ar: 1.0 },
   tiger_face: { src: require('../assets/img/tiger_face.png'), ar: 1.0 },
-  tiger_study: { src: require('../assets/img/tiger_study.png'), ar: 1.1541 },
-  tiger_listen: { src: require('../assets/img/tiger_listen.png'), ar: 0.7822 },
-  tiger_speak: { src: require('../assets/img/tiger_speak.png'), ar: 0.6335 },
+  tiger_study: { src: require('../assets/img/tiger_study.png'), ar: 0.9531 },
+  tiger_listen: { src: require('../assets/img/tiger_listen.png'), ar: 1.0277 },
+  tiger_speak: { src: require('../assets/img/tiger_speak.png'), ar: 1.0323 },
   tiger_done: { src: require('../assets/img/tiger_done.png'), ar: 1.3333 },
-  tiger_hop: { src: require('../assets/img/tiger_hop.png'), ar: 0.8503 },
+  tiger_hop: { src: require('../assets/img/tiger_hop.png'), ar: 0.8264 },
 
   // Custom 6 pastel blossom macaron roadmap nodes (5 learning steps + 1 golden crown exam node)
   road_mac_1: { src: require('../assets/img/road_mac_1.png'), ar: 1.1818 },

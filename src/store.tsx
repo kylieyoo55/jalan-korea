@@ -4,6 +4,17 @@ import { doc, getDoc, setDoc } from 'firebase/firestore';
 import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { AppState, Platform } from 'react-native';
 import { useAuth } from './lib/auth';
+import {
+  defaultSubscription,
+  detectPricingTier,
+  effectivePlan,
+  isTrialActive,
+  isUnrestrictedAdmin,
+  trialDaysLeft,
+  type BillingCycle,
+  type PricingTier,
+  type SubscriptionState,
+} from './lib/accessControl';
 import { firestoreDb } from './lib/firebase';
 import type { Certificate, NL, Track } from './types';
 
@@ -35,6 +46,8 @@ export type State = {
   hangulDone: number[];
   /** Official certificates earned */
   certificates: Certificate[];
+  /** Momoring-identical subscription, 7-day trial & PPP pricing tier */
+  sub: SubscriptionState;
 };
 
 const initial: State = {
@@ -56,6 +69,7 @@ const initial: State = {
   mockDone: {},
   hangulDone: [],
   certificates: [],
+  sub: defaultSubscription(),
 };
 
 const ymd = (d: Date) =>
@@ -102,6 +116,7 @@ function mergeState(raw: Partial<State>): State {
     unlockedChapter: { ...initial.unlockedChapter, ...(raw.unlockedChapter ?? {}) },
     chapterSteps: { ...(raw.chapterSteps ?? {}) },
     mockDone: { ...(raw.mockDone ?? {}) },
+    sub: { ...defaultSubscription(), ...(raw.sub ?? {}) },
   };
 }
 
@@ -229,4 +244,23 @@ export function useDisplayName() {
   const user = useAuth().session?.user;
   const meta = user?.user_metadata;
   return s.name.trim() || meta?.full_name || meta?.name || user?.email?.split('@')[0] || (s.nl === 'id' ? 'Teman' : 'Friend');
+}
+
+export function useSubscription() {
+  const { s, set } = useStore();
+  const { isAdmin } = useAuth();
+  const sub: SubscriptionState = { ...defaultSubscription(), ...(s.sub ?? {}) };
+  if (!sub.pricingTierManual) sub.pricingTier = detectPricingTier();
+  const setSub = (p: Partial<SubscriptionState>) => set({ sub: { ...sub, ...p } });
+  return {
+    sub,
+    setSub,
+    isAdmin,
+    bypassAdmin: isUnrestrictedAdmin(sub, isAdmin),
+    plan: effectivePlan(sub, isAdmin),
+    trialActive: isTrialActive(sub, isAdmin),
+    trialDaysLeft: trialDaysLeft(sub, isAdmin),
+    pricingTier: sub.pricingTier as PricingTier,
+    billingCycle: sub.billingCycle as BillingCycle,
+  };
 }

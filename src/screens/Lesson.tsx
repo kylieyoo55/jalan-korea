@@ -347,20 +347,25 @@ export function LessonScreen({ track, chapter, step }: { track: Track; chapter: 
 
       <ScrollView contentContainerStyle={{ flexGrow: 1, padding: 18 }}>
         {cur.k === 'flash' ? (
-          <View style={{ flex: 1, justifyContent: 'center' }}>
-            <Card style={{ padding: 26, alignItems: 'center' }}>
-              <View style={{ backgroundColor: C.skySoft, borderRadius: 10, paddingHorizontal: 10, paddingVertical: 4, marginBottom: 14 }}>
-                <Text style={{ fontSize: 12, fontWeight: '800', color: C.skyDark }}>
-                  {nl === 'id' ? 'KATA BARU · AUDIO PRESISI' : 'NEW WORD · HYBRID AUDIO'}
-                </Text>
+          <View style={{ flex: 1, justifyContent: 'center', paddingTop: 12 }}>
+            {/* Convenience store tiger peeking cleanly right over the white card (exact user screenshot layout!) */}
+            <View style={{ alignItems: 'center', marginBottom: -14, zIndex: 3 }}>
+              <Mascot k="tiger_main" width={210} />
+            </View>
+            <Card style={{ padding: 24, paddingTop: 26 }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                <View style={{ backgroundColor: C.skySoft, borderRadius: 12, paddingHorizontal: 11, paddingVertical: 5 }}>
+                  <Text style={{ fontSize: 11.5, fontWeight: '800', color: C.skyDark, letterSpacing: 0.4 }}>NEW WORD</Text>
+                </View>
+                <View style={{ flexDirection: 'row', gap: 8 }}>
+                  <SpeakerBtn size={42} onPress={() => sayKorean(cur.w.ko)} />
+                  <SpeakerBtn size={42} slow onPress={() => sayKorean(cur.w.ko, { rate: 0.65 })} />
+                </View>
               </View>
-              <Mascot k="tiger_study" width={110} />
               <Text style={{ fontSize: 38, fontWeight: '800', color: C.text, marginTop: 14 }}>{cur.w.ko}</Text>
-              <Text style={{ fontSize: 16, fontWeight: '700', color: C.skyDark, marginTop: 4 }}>{cur.w.rom}</Text>
-              <Text style={{ fontSize: 19, fontWeight: '700', color: C.text, marginTop: 10, textAlign: 'center' }}>{cur.w.m[nl]}</Text>
-              <View style={{ flexDirection: 'row', gap: 14, marginTop: 18 }}>
-                <SpeakerBtn size={48} onPress={() => sayKorean(cur.w.ko)} />
-                <SpeakerBtn size={48} slow onPress={() => sayKorean(cur.w.ko, { rate: 0.65 })} />
+              <Text style={{ fontSize: 15, fontWeight: '600', color: C.sub, marginTop: 4 }}>/ {cur.w.rom} / · {cur.w.pos[nl]}</Text>
+              <View style={{ backgroundColor: C.bg, borderRadius: 16, padding: 18, marginTop: 18, alignItems: 'center' }}>
+                <Text style={{ fontSize: 20, fontWeight: '700', color: C.text, textAlign: 'center' }}>{cur.w.m[nl]}</Text>
               </View>
             </Card>
             <CTA label={tr('continue', nl)} onPress={advance} style={{ marginTop: 22 }} />

@@ -81,12 +81,12 @@ export function KDramaScreen() {
             : `Real local Korean expressions · ${passedCount}/${KDRAMA_SCENES.length} passed`}
         </Text>
 
-        {/* Peeking 3D Baby Tiger + Continue Next Episode Banner */}
-        <View style={{ alignItems: 'center', marginTop: 8, marginBottom: -10, zIndex: 3 }}>
-          <Mascot k="tiger_study" width={92 * IMG.tiger_study.ar} />
+        {/* Peeking Convenience Store Tiger + Continue Next Episode Banner */}
+        <View style={{ alignItems: 'center', marginTop: 8, marginBottom: -12, zIndex: 3 }}>
+          <Mascot k="tiger_main" width={150} />
         </View>
         <Tap onPress={() => nav.push({ name: 'kdramaScene', id: next.id })} style={{ marginBottom: 14 }}>
-          <View style={[st.card, { paddingVertical: 13, paddingHorizontal: 16, flexDirection: 'row', alignItems: 'center', backgroundColor: C.skyDark, borderColor: C.skyDark }]}>
+          <View style={[st.card, { paddingVertical: 13, paddingHorizontal: 16, flexDirection: 'row', alignItems: 'center', backgroundColor: C.sky }]}>
             <Ionicons name="play-circle" size={36} color="#fff" style={{ marginRight: 12 }} />
             <View style={{ flex: 1 }}>
               <Text style={{ fontSize: 12, fontWeight: '700', color: '#E0F2FE' }}>

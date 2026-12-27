@@ -12,6 +12,8 @@ import { CheckpointScreen, CompleteScreen, LessonScreen, MockExamScreen, ReviewQ
 import { LoginScreen } from './src/screens/Login';
 import { HomeScreen, ProfileScreen, ReviewScreen, TryoutScreen } from './src/screens/Main';
 import { LevelScreen, NativeScreen, TrackScreen } from './src/screens/Onboarding';
+import { ParentReportScreen } from './src/screens/ParentReport';
+import { PricingScreen } from './src/screens/Pricing';
 import { StoreProvider, useStore } from './src/store';
 import { C } from './src/theme';
 import { ToastHost, stopAllSpeech } from './src/ui';
@@ -94,6 +96,8 @@ function Router() {
     case 'complete': screen = <CompleteScreen xp={r.xp} acc={r.acc} passed={r.passed} title={r.title} subtitle={r.subtitle} certTrack={r.certTrack} />; break;
     case 'kdramaGroup': screen = <KDramaGroupScreen key={r.group} group={r.group} />; break;
     case 'kdramaScene': screen = <KDramaSceneScreen key={r.id} id={r.id} />; break;
+    case 'pricing': screen = <PricingScreen reason={r.reason} recommended={r.recommended} />; break;
+    case 'parentReport': screen = <ParentReportScreen />; break;
     case 'certificates': screen = <CertificatesScreen />; break;
     case 'tabs':
       screen =

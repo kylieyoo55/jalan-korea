@@ -474,13 +474,13 @@ export function SpeakerBtn({ onPress, size = 34, slow }: { onPress: () => void; 
 }
 
 export const st = StyleSheet.create({
-  card: { backgroundColor: C.card, borderRadius: R.card, borderWidth: 1, borderColor: C.lineSoft, ...shadow },
-  cta: { height: 54, borderRadius: R.btn, flexDirection: 'row', alignItems: 'center', justifyContent: 'center' },
-  flat: { height: 54, borderRadius: 16, backgroundColor: C.skyDark, flexDirection: 'row', alignItems: 'center', justifyContent: 'center' },
-  ctaTxt: { color: '#fff', fontSize: 17.5, fontWeight: '700' },
+  card: { backgroundColor: C.card, borderRadius: R.card, ...shadow },
+  cta: { height: 56, borderRadius: R.btn, flexDirection: 'row', alignItems: 'center', justifyContent: 'center' },
+  flat: { height: 54, borderRadius: 16, backgroundColor: C.flatCta, flexDirection: 'row', alignItems: 'center', justifyContent: 'center' },
+  ctaTxt: { color: '#fff', fontSize: 17.5, fontWeight: '600' },
   opt: {
     flexDirection: 'row', alignItems: 'center', backgroundColor: '#fff',
-    borderRadius: 14, borderWidth: 1.5, borderColor: C.line, paddingVertical: 12, paddingHorizontal: 14,
+    borderRadius: 15, borderWidth: 1.5, borderColor: C.line, paddingVertical: 13, paddingHorizontal: 14,
   },
   num: {
     width: 26, height: 26, borderRadius: 13, borderWidth: 1, borderColor: C.line,
@@ -489,7 +489,7 @@ export const st = StyleSheet.create({
   block: {
     backgroundColor: '#fff', borderWidth: 1.5, borderColor: C.line, borderRadius: 12,
     paddingHorizontal: 13, paddingVertical: 8, alignItems: 'center',
-    shadowColor: C.shadow, shadowOpacity: 0.08, shadowRadius: 4, shadowOffset: { width: 0, height: 2 }, elevation: 1,
+    shadowColor: C.shadow, shadowOpacity: 0.06, shadowRadius: 4, shadowOffset: { width: 0, height: 2 }, elevation: 1,
   },
   h1: { fontSize: 26, fontWeight: '800', color: C.text, textAlign: 'center' },
   h1sub: { fontSize: 14.5, color: C.sub, textAlign: 'center', marginTop: 6 },
