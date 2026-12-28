@@ -143,13 +143,23 @@ export type CbtDraftState = {
   updatedAt: number;
 };
 
+export type {
+  ChapterNodeSpec,
+  ExerciseType,
+  GrammarCard,
+  NodeProgressEntry,
+  NodeType,
+  QuizQuestion as EngineQuizQuestion,
+  SentenceItem,
+} from './types/quizEngine';
+
 export const STEP_NAMES: G[] = [
-  { id: 'Kosakata 1', en: 'Word Pack 1' },
-  { id: 'Kosakata 2', en: 'Word Pack 2' },
-  { id: 'Kuis Seru', en: 'Quiz Arcade' },
-  { id: 'Dialog & Susun', en: 'Dialogue & Build' },
-  { id: 'Bicara & Peran', en: 'Roleplay & Speak' },
-  { id: 'Ujian Bab ★', en: 'Chapter Boss ★' },
+  { id: 'Belajar A', en: 'Learn A' },
+  { id: 'Latihan A', en: 'Practice A' },
+  { id: 'Belajar B', en: 'Learn B' },
+  { id: 'Latihan B', en: 'Practice B' },
+  { id: 'Ulasan Campur', en: 'Mix Review' },
+  { id: 'K-Drama & Cerita', en: 'K-Drama Story' },
 ];
 
 export const TRACK_META: Record<Track, { name: G; badge: string; desc: G; color: string; chapters: number }> = {

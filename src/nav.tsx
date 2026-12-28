@@ -11,11 +11,23 @@ export type Route =
   | { name: 'levelTest' }
   | { name: 'tabs'; tab?: Tab }
   | { name: 'hangul' }
-  | { name: 'lesson'; track: Track; chapter: number; step: number }
+  | { name: 'lesson'; track: Track; chapter: number; step: number; session?: number }
   | { name: 'checkpoint'; checkpointId: string }
   | { name: 'reviewQuiz' }
   | { name: 'mock'; exam: 'TOPIK I' | 'TOPIK II' | 'EPS-TOPIK'; setNum: number }
-  | { name: 'complete'; xp: number; acc: number; passed: boolean; title: string; subtitle: string; certTrack?: Track }
+  | {
+      name: 'complete';
+      xp: number;
+      acc: number;
+      passed: boolean;
+      title: string;
+      subtitle: string;
+      certTrack?: Track;
+      durationSec?: number;
+      maxCombo?: number;
+      sessionInfo?: { current: number; total: number };
+      nextAction?: { label: string; route: Route };
+    }
   | { name: 'kdramaGroup'; group: number }
   | { name: 'kdramaScene'; id: string }
   | { name: 'pricing'; reason?: PaywallReason; recommended?: 'pro' | 'plus' }

@@ -194,6 +194,8 @@ export function sayKorean(
     rate?: number;
     voice?: Voice;
     zone?: AudioZone;
+    /** Optional pre-generated storage audio URL played first before hitting live TTS proxy. */
+    audioUrl?: string;
     /** When true (e.g. CBT Listening 2/2 limit), network/TTS failures invoke `onFail` instead of silently deducting a play via device fallback. */
     strictAudio?: boolean;
     onStart?: () => void;
@@ -220,32 +222,24 @@ export function sayKorean(
     else sayNativeKorean(text, rate, pitch, opts?.onDone, voice);
   };
 
-  const studioOrDeviceFallback = () => {
-    if (zone === 'natural') {
-      const studioUrl = lookupStudioAudio(text, gender);
-      if (studioUrl) {
-        stopAllSpeech();
-        const playRate =
-          opts?.rate !== undefined
-            ? Math.max(0.65, Math.min(1.2, opts.rate))
-            : rate <= 0.65
-              ? 0.78
-              : 1;
-        if (playUri(studioUrl, opts?.onDone, playRate)) {
-          opts?.onStart?.();
-          return;
-        }
-      }
+  // Priority 1: Pre-generated storage audio URL or studio MP3 bank (avoids live TTS calls completely)
+  const preGeneratedUrl = opts?.audioUrl || (zone === 'natural' ? lookupStudioAudio(text, gender) : null);
+  if (preGeneratedUrl) {
+    stopAllSpeech();
+    const playRate = opts?.rate !== undefined ? Math.max(0.65, Math.min(1.2, opts.rate)) : 1;
+    if (playUri(preGeneratedUrl, opts?.onDone, playRate)) {
+      opts?.onStart?.();
+      return;
     }
-    deviceFallback();
-  };
+  }
 
+  // Priority 2: Cached Edge TTS proxy (memory + CacheStorage/FileSystem + Vercel Edge CDN)
   if (googleTtsOn) {
     stopAllSpeech();
-    speakGoogleKorean(text, rate, studioOrDeviceFallback, voice, opts?.onDone, zone, opts?.onStart);
+    speakGoogleKorean(text, rate, deviceFallback, voice, opts?.onDone, zone, opts?.onStart);
     return;
   }
-  studioOrDeviceFallback();
+  deviceFallback();
 }
 
 export function stopAllSpeech() {

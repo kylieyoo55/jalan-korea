@@ -91,11 +91,26 @@ function Router() {
     case 'level': screen = <LevelScreen />; break;
     case 'levelTest': screen = <LevelTestScreen />; break;
     case 'hangul': screen = <HangulScreen />; break;
-    case 'lesson': screen = <LessonScreen key={`${r.track}-${r.chapter}-${r.step}`} track={r.track} chapter={r.chapter} step={r.step} />; break;
+    case 'lesson': screen = <LessonScreen key={`${r.track}-${r.chapter}-${r.step}-${r.session ?? 'auto'}`} track={r.track} chapter={r.chapter} step={r.step} session={r.session} />; break;
     case 'checkpoint': screen = <CheckpointScreen key={r.checkpointId} checkpointId={r.checkpointId} />; break;
     case 'reviewQuiz': screen = <ReviewQuizScreen />; break;
     case 'mock': screen = <MockExamScreen key={`${r.exam}-${r.setNum}`} exam={r.exam} setNum={r.setNum} />; break;
-    case 'complete': screen = <CompleteScreen xp={r.xp} acc={r.acc} passed={r.passed} title={r.title} subtitle={r.subtitle} certTrack={r.certTrack} />; break;
+    case 'complete':
+      screen = (
+        <CompleteScreen
+          xp={r.xp}
+          acc={r.acc}
+          passed={r.passed}
+          title={r.title}
+          subtitle={r.subtitle}
+          certTrack={r.certTrack}
+          durationSec={r.durationSec}
+          maxCombo={r.maxCombo}
+          sessionInfo={r.sessionInfo}
+          nextAction={r.nextAction}
+        />
+      );
+      break;
     case 'kdramaGroup': screen = <KDramaGroupScreen key={r.group} group={r.group} />; break;
     case 'kdramaScene': screen = <KDramaSceneScreen key={r.id} id={r.id} />; break;
     case 'pricing': screen = <PricingScreen reason={r.reason} recommended={r.recommended} />; break;

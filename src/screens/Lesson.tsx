@@ -21,11 +21,12 @@ import { useAudioPreloader, type PreloadAudioItem } from '../hooks/useAudioPrelo
 import { tr } from '../i18n';
 import { evaluateChapterTest } from '../lib/chapterGate';
 import { shuffle, shuffleOptions } from '../lib/shuffle';
-import { useNav } from '../nav';
+import { type Route, useNav } from '../nav';
 import { playSfx, preloadSfx } from '../sfx';
 import { useDisplayName, useStore } from '../store';
 import { C, shadow } from '../theme';
 import { STEP_NAMES, TRACK_META, type BuildItem, type Chapter, type DialogueLine, type G, type Track, type Word } from '../types';
+import { NodeLessonPlayer } from './NodeLessonPlayer';
 import {
   BigRound,
   Block,
@@ -561,15 +562,15 @@ function buildStepItems(ch: Chapter, step: number): StepItem[] {
   }
 }
 
-export function LessonScreen({ track, chapter, step }: { track: Track; chapter: number; step: number }) {
+export function LessonScreen({ track, chapter, step, session }: { track: Track; chapter: number; step: number; session?: number }) {
   // Hangul Chapters 1 & 2 remain completely untouched
   const hangulItems = useMemo(() => getHangulStepItems(chapter, step), [chapter, step]);
   if (hangulItems) {
     return <HangulChapterPlayer track={track} chapter={chapter} step={step} items={hangulItems} />;
   }
-  // Chapters 3–150 Step 6 (Chapter Test ★): Cumulative 20-question adaptive Gate Exam (≤3 wrong to pass!)
-  if (chapter >= 3 && step === 5) {
-    return <CumulativeChapterTestScreen track={track} chapter={chapter} />;
+  // Chapters 3–150: Upgraded 6-Node Multi-Session Zero-Duplication Quiz Engine
+  if (chapter >= 3) {
+    return <NodeLessonPlayer track={track} chapter={chapter} nodeIndex={step} session={session} />;
   }
   return <StandardLessonScreen track={track} chapter={chapter} step={step} />;
 }
@@ -2355,10 +2356,35 @@ export function ReviewQuizScreen() {
 }
 
 /* ---------- Celebration Complete Screen ---------- */
+function formatDurationMmSs(sec: number): string {
+  const clamped = Math.max(0, Math.floor(sec));
+  const m = Math.floor(clamped / 60);
+  const s = clamped % 60;
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+}
+
 export function CompleteScreen({
-  xp, acc, passed, title, subtitle, certTrack,
+  xp,
+  acc,
+  passed,
+  title,
+  subtitle,
+  certTrack,
+  durationSec,
+  maxCombo,
+  sessionInfo,
+  nextAction,
 }: {
-  xp: number; acc: number; passed: boolean; title: string; subtitle: string; certTrack?: Track;
+  xp: number;
+  acc: number;
+  passed: boolean;
+  title: string;
+  subtitle: string;
+  certTrack?: Track;
+  durationSec?: number;
+  maxCombo?: number;
+  sessionInfo?: { current: number; total: number };
+  nextAction?: { label: string; route: Route };
 }) {
   const { s } = useStore();
   const nav = useNav();
@@ -2370,42 +2396,179 @@ export function CompleteScreen({
     playSfx(passed ? (acc >= 100 ? 'perfect' : 'complete') : 'fail', s.sound);
   }, [passed, acc, s.sound]);
 
+  const timeTag =
+    durationSec === undefined
+      ? ''
+      : durationSec <= 270
+        ? (nl === 'id' ? 'Cepat! · Fast!' : 'Fast!')
+        : durationSec <= 420
+          ? (nl === 'id' ? 'Ritme Bagus!' : 'Great pace!')
+          : (nl === 'id' ? 'Fokus Penuh!' : 'Steady!');
+
+  const accTag =
+    acc >= 100
+      ? (nl === 'id' ? 'Sempurna!' : 'Perfect!')
+      : acc >= 80
+        ? (nl === 'id' ? 'Bagus sekali! · Well done!' : 'Well done!')
+        : (nl === 'id' ? 'Terus semangat!' : 'Good effort!');
+
   return (
     <View style={{ flex: 1, backgroundColor: C.bg }}>
-      {passed ? (
-        <FullMascot k="tiger_done" maxH={height * 0.44} />
-      ) : (
-        <View style={{ alignItems: 'center', paddingTop: 64 }}>
-          <Mascot k="tiger_study" width={160} />
-        </View>
-      )}
-      <View style={{ paddingHorizontal: 24, marginTop: 14 }}>
-        <Text style={{ fontSize: 28, fontWeight: '800', color: C.skyDark, textAlign: 'center' }}>{title}</Text>
-        <Text style={{ fontSize: 15, color: C.sub, textAlign: 'center', marginTop: 6 }}>{subtitle}</Text>
+      <ScrollView contentContainerStyle={{ flexGrow: 1, paddingBottom: 24 }} showsVerticalScrollIndicator={false}>
+        {passed ? (
+          <FullMascot k="tiger_done" maxH={height * 0.36} />
+        ) : (
+          <View style={{ alignItems: 'center', paddingTop: 54 }}>
+            <Mascot k="tiger_study" width={150} />
+          </View>
+        )}
+        <View style={{ paddingHorizontal: 22, marginTop: 10 }}>
+          {sessionInfo ? (
+            <View style={{ alignItems: 'center', marginBottom: 6 }}>
+              <View
+                style={{
+                  backgroundColor: C.skySoft,
+                  borderWidth: 1,
+                  borderColor: C.skyPastel,
+                  borderRadius: 999,
+                  paddingHorizontal: 12,
+                  paddingVertical: 4,
+                }}
+              >
+                <Text style={{ fontSize: 12, fontWeight: '800', color: C.skyDark }}>
+                  {nl === 'id'
+                    ? `Sesi ${sessionInfo.current}/${sessionInfo.total} Selesai!`
+                    : `Session ${sessionInfo.current}/${sessionInfo.total} Complete!`}
+                </Text>
+              </View>
+            </View>
+          ) : null}
 
-        <View style={{ flexDirection: 'row', gap: 12, marginTop: 22 }}>
-          <Card style={{ flex: 1, padding: 16, alignItems: 'center' }}>
-            <Text style={{ fontSize: 26, fontWeight: '800', color: C.skyDark }}>+{xp} XP</Text>
-            <Text style={{ fontSize: 12.5, color: C.sub, marginTop: 3 }}>Earned</Text>
-          </Card>
-          <Card style={{ flex: 1, padding: 16, alignItems: 'center' }}>
-            <Text style={{ fontSize: 26, fontWeight: '800', color: passed ? C.green : C.heart }}>{acc}%</Text>
-            <Text style={{ fontSize: 12.5, color: C.sub, marginTop: 3 }}>{nl === 'id' ? 'Akurasi' : 'Accuracy'}</Text>
-          </Card>
-        </View>
-      </View>
+          <Text style={{ fontSize: 27, fontWeight: '900', color: C.skyDark, textAlign: 'center' }}>{title}</Text>
+          <Text style={{ fontSize: 14, color: C.sub, textAlign: 'center', marginTop: 5 }}>{subtitle}</Text>
 
-      <View style={{ flex: 1 }} />
-      <View style={{ padding: 22, gap: 10 }}>
-        {certTrack ? (
-          <CTA
-            label={nl === 'id' ? 'Lihat Sertifikat Kelulusan!' : 'View Official Certificate!'}
-            icon="ribbon"
-            onPress={() => nav.reset({ name: 'certificates' })}
-          />
-        ) : null}
-        <CTA label={tr('continue', nl)} onPress={() => nav.reset({ name: 'tabs', tab: 'learn' })} />
-      </View>
+          {/* Total XP Hero Card */}
+          <Card
+            style={{
+              marginTop: 18,
+              paddingVertical: 14,
+              paddingHorizontal: 18,
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              backgroundColor: '#FFFBEB',
+              borderWidth: 1.5,
+              borderColor: '#FDE68A',
+            }}
+          >
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+              <View
+                style={{
+                  width: 42,
+                  height: 42,
+                  borderRadius: 21,
+                  backgroundColor: '#FEF3C7',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                <Ionicons name="sparkles" size={22} color="#D97706" />
+              </View>
+              <View>
+                <Text style={{ fontSize: 12, fontWeight: '800', color: '#B45309', letterSpacing: 0.4 }}>
+                  TOTAL XP
+                </Text>
+                <Text style={{ fontSize: 24, fontWeight: '900', color: '#92400E' }}>+{xp} XP</Text>
+              </View>
+            </View>
+            {maxCombo && maxCombo >= 2 ? (
+              <View
+                style={{
+                  backgroundColor: '#FFEDD5',
+                  borderRadius: 12,
+                  paddingHorizontal: 10,
+                  paddingVertical: 5,
+                  borderWidth: 1,
+                  borderColor: '#FDBA74',
+                }}
+              >
+                <Text style={{ fontSize: 12, fontWeight: '900', color: '#EA580C' }}>🔥 Max x{maxCombo}</Text>
+              </View>
+            ) : null}
+          </Card>
+
+          {/* 2-Column Split Summary Card: Elapsed Time + First-Attempt Accuracy */}
+          <View style={{ flexDirection: 'row', gap: 12, marginTop: 12 }}>
+            {durationSec !== undefined ? (
+              <Card style={{ flex: 1, padding: 15, alignItems: 'center', borderWidth: 1.5, borderColor: C.skyPastel }}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+                  <Ionicons name="time-outline" size={16} color={C.skyDark} />
+                  <Text style={{ fontSize: 11.5, fontWeight: '800', color: C.skyDark }}>
+                    {nl === 'id' ? 'WAKTU' : 'TIME'}
+                  </Text>
+                </View>
+                <Text style={{ fontSize: 25, fontWeight: '900', color: C.text, marginTop: 4 }}>
+                  {formatDurationMmSs(durationSec)}
+                </Text>
+                <Text style={{ fontSize: 12.5, fontWeight: '800', color: C.skyDark, marginTop: 2 }}>{timeTag}</Text>
+              </Card>
+            ) : null}
+
+            <Card style={{ flex: 1, padding: 15, alignItems: 'center', borderWidth: 1.5, borderColor: passed ? C.greenLine : '#FDA4AF' }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+                <Ionicons name="checkmark-done-circle-outline" size={16} color={passed ? C.green : C.heart} />
+                <Text style={{ fontSize: 11.5, fontWeight: '800', color: passed ? C.green : C.heart }}>
+                  {nl === 'id' ? 'AKURASI' : 'ACCURACY'}
+                </Text>
+              </View>
+              <Text style={{ fontSize: 25, fontWeight: '900', color: passed ? C.green : C.heart, marginTop: 4 }}>
+                {acc}%
+              </Text>
+              <Text style={{ fontSize: 12.5, fontWeight: '800', color: passed ? C.green : C.heart, marginTop: 2 }}>
+                {accTag}
+              </Text>
+            </Card>
+          </View>
+        </View>
+
+        <View style={{ flex: 1, minHeight: 16 }} />
+        <View style={{ paddingHorizontal: 22, paddingTop: 16, gap: 10 }}>
+          {certTrack ? (
+            <CTA
+              label={nl === 'id' ? 'Lihat Sertifikat Kelulusan!' : 'View Official Certificate!'}
+              icon="ribbon"
+              onPress={() => nav.reset({ name: 'certificates' })}
+            />
+          ) : null}
+          {nextAction ? (
+            <CTA
+              label={nextAction.label}
+              icon="play"
+              onPress={() => nav.reset(nextAction.route)}
+            />
+          ) : null}
+          {nextAction ? (
+            <Pressable
+              onPress={() => nav.reset({ name: 'tabs', tab: 'learn' })}
+              style={{
+                height: 48,
+                borderRadius: 24,
+                alignItems: 'center',
+                justifyContent: 'center',
+                backgroundColor: '#FFFFFF',
+                borderWidth: 1.5,
+                borderColor: C.line,
+              }}
+            >
+              <Text style={{ fontSize: 14.5, fontWeight: '800', color: C.sub }}>
+                {nl === 'id' ? 'Kembali ke Peta Bab' : 'Back to Chapter Map'}
+              </Text>
+            </Pressable>
+          ) : (
+            <CTA label={tr('continue', nl)} onPress={() => nav.reset({ name: 'tabs', tab: 'learn' })} />
+          )}
+        </View>
+      </ScrollView>
     </View>
   );
 }

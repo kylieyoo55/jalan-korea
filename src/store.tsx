@@ -16,7 +16,7 @@ import {
   type SubscriptionState,
 } from './lib/accessControl';
 import { firestoreDb } from './lib/firebase';
-import type { Certificate, ChapterGateState, NL, Track } from './types';
+import type { Certificate, ChapterGateState, NL, NodeProgressEntry, Track } from './types';
 import type { PlacementAuditRecord } from './types/placement';
 
 export type State = {
@@ -37,6 +37,10 @@ export type State = {
   unlockedChapter: Record<Track, number>;
   /** Steps finished (0..6) per `${track}:${chapterNum}` */
   chapterSteps: Record<string, number>;
+  /** Multi-session node progress & usedInNode signatures keyed by `${track}:${chapterNum}` -> nodeIdx -> entry */
+  nodeProgress: Record<string, Record<number, NodeProgressEntry>>;
+  /** Claimed chapter reward chests (`${track}:${chapterNum}`) */
+  claimedChests: string[];
   /** Checkpoint test IDs passed (`general-mini-3`, `general-final-150`, etc.) */
   checkpointsPassed: string[];
   /** K-Drama scene IDs passed (`kd-1` .. `kd-100`) */
@@ -75,6 +79,8 @@ const initial: State = {
   currentChapter: { general: 1, topik: 1, eps: 1 },
   unlockedChapter: { general: 1, topik: 1, eps: 1 },
   chapterSteps: {},
+  nodeProgress: {},
+  claimedChests: [],
   checkpointsPassed: [],
   kdramaPassed: [],
   missedWords: [],
@@ -106,6 +112,8 @@ type Ctx = {
   addXp: (amount: number) => void;
   setTrackChapter: (track: Track, ch: number) => void;
   completeStep: (track: Track, ch: number, stepIdx: number) => void;
+  completeNodeSession: (track: Track, ch: number, nodeIdx: number, totalSessions: number, usedSigs: string[]) => void;
+  claimChapterChest: (track: Track, ch: number, bonusXp?: number) => boolean;
   recordMissed: (wordId: string, wrong: boolean) => void;
   recordChapterGate: (track: Track, ch: number, patch: Partial<ChapterGateState>) => void;
   saveChapterTestSigs: (track: Track, ch: number, sigs: string[]) => void;
@@ -119,6 +127,8 @@ const StoreCtx = createContext<Ctx>({
   addXp: () => {},
   setTrackChapter: () => {},
   completeStep: () => {},
+  completeNodeSession: () => {},
+  claimChapterChest: () => false,
   recordMissed: () => {},
   recordChapterGate: () => {},
   saveChapterTestSigs: () => {},
@@ -135,6 +145,8 @@ function mergeState(raw: Partial<State>): State {
     currentChapter: { ...initial.currentChapter, ...(raw.currentChapter ?? {}) },
     unlockedChapter: { ...initial.unlockedChapter, ...(raw.unlockedChapter ?? {}) },
     chapterSteps: { ...(raw.chapterSteps ?? {}) },
+    nodeProgress: { ...(raw.nodeProgress ?? {}) },
+    claimedChests: [...(raw.claimedChests ?? [])],
     mockDone: { ...(raw.mockDone ?? {}) },
     wordMissCounts: { ...(raw.wordMissCounts ?? {}) },
     chapterGates: { ...(raw.chapterGates ?? {}) },
@@ -334,6 +346,75 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     });
   };
 
+  const completeNodeSession = (
+    track: Track,
+    ch: number,
+    nodeIdx: number,
+    totalSessions: number,
+    usedSigs: string[],
+  ) => {
+    const key = `${track}:${ch}`;
+    setS((prev) => {
+      const chMap = { ...(prev.nodeProgress[key] ?? {}) };
+      const cur: NodeProgressEntry = chMap[nodeIdx] ?? { completedSessions: 0, usedSignatures: [] };
+      const nextCompleted = Math.min(totalSessions, cur.completedSessions + 1);
+      // Merge used signatures so subsequent sessions in the same node NEVER repeat questions;
+      // if user replays after finishing all sessions of the node, keep only the latest session's sigs to prevent exhaustion.
+      const mergedSigs =
+        cur.completedSessions >= totalSessions
+          ? usedSigs.slice(0, 24)
+          : Array.from(new Set([...cur.usedSignatures, ...usedSigs])).slice(0, 48);
+
+      chMap[nodeIdx] = {
+        completedSessions: nextCompleted,
+        usedSignatures: mergedSigs,
+      };
+
+      const nextNodeProgress: Record<string, Record<number, NodeProgressEntry>> = {
+        ...prev.nodeProgress,
+        [key]: chMap,
+      };
+      // Cap stored chapter keys to 24 to stay comfortably inside Firestore's 250KB budget
+      const keys = Object.keys(nextNodeProgress);
+      if (keys.length > 24) {
+        for (const oldKey of keys.slice(0, keys.length - 24)) delete nextNodeProgress[oldKey];
+      }
+
+      const nodeDone = nextCompleted >= totalSessions;
+      const doneSteps = nodeDone
+        ? Math.max(prev.chapterSteps[key] ?? 0, nodeIdx + 1)
+        : (prev.chapterSteps[key] ?? 0);
+      const nextUnlock =
+        doneSteps >= 6 ? Math.min(150, Math.max(prev.unlockedChapter[track], ch + 1)) : prev.unlockedChapter[track];
+
+      return {
+        ...prev,
+        nodeProgress: nextNodeProgress,
+        chapterSteps: { ...prev.chapterSteps, [key]: doneSteps },
+        unlockedChapter: { ...prev.unlockedChapter, [track]: nextUnlock },
+      };
+    });
+  };
+
+  const claimChapterChest = (track: Track, ch: number, bonusXp = 50): boolean => {
+    const key = `${track}:${ch}`;
+    if (s.claimedChests.includes(key)) return false;
+    const today = todayStr();
+    const idx = todayIdx();
+    setS((prev) => {
+      if (prev.claimedChests.includes(key)) return prev;
+      return {
+        ...prev,
+        claimedChests: [...prev.claimedChests, key],
+        xp: prev.xp + bonusXp,
+        weekXp: prev.weekXp.map((x, i) => (i === idx ? x + bonusXp : x)),
+        streak: nextStreak(prev.streak, prev.lastStudy, today),
+        lastStudy: today,
+      };
+    });
+    return true;
+  };
+
   const recordMissed = (wordId: string, wrong: boolean) => {
     setS((prev) => {
       const has = prev.missedWords.includes(wordId);
@@ -394,6 +475,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         addXp,
         setTrackChapter,
         completeStep,
+        completeNodeSession,
+        claimChapterChest,
         recordMissed,
         recordChapterGate,
         saveChapterTestSigs,

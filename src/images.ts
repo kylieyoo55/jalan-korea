@@ -10,6 +10,10 @@ export const IMG = {
   tiger_speak: { src: require('../assets/img/tiger_speak.png'), ar: 1.0323 },
   tiger_done: { src: require('../assets/img/tiger_done.png'), ar: 1.3333 },
   tiger_hop: { src: require('../assets/img/tiger_hop.png'), ar: 0.8264 },
+  tiger_sad: { src: require('../assets/img/tiger_sad.jpg'), ar: 1.0 },
+  meme_tiger_coffee: { src: require('../assets/img/meme_tiger_coffee.jpg'), ar: 1.3333 },
+  meme_puppy_food: { src: require('../assets/img/meme_puppy_food.jpg'), ar: 1.3333 },
+  meme_cat_sleepy: { src: require('../assets/img/meme_cat_sleepy.jpg'), ar: 1.3333 },
 
   // Custom 6 pastel blossom macaron roadmap nodes (5 learning steps + 1 golden crown exam node)
   road_mac_1: { src: require('../assets/img/road_mac_1.png'), ar: 1.1818 },

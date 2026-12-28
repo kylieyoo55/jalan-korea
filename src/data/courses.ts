@@ -33,12 +33,12 @@ for (const entry of VOCAB_POOL) {
 }
 
 const STANDARD_STEP_SUBS: G[] = [
-  { id: '5 kata + cocokkan', en: '5 words + match' },
-  { id: '+5 kata + O/X & kalimat', en: '+5 words + O/X & cloze' },
-  { id: '10 kata + tata bahasa', en: '10-word mix + grammar' },
-  { id: 'Dialog + susun blok', en: 'Dialogue + build blocks' },
-  { id: 'Rolplay & dengar-susun', en: 'Roleplay + listen-build' },
-  { id: '20 soal · maks. 3 salah', en: '20 Qs · ≤3 wrong' },
+  { id: 'Tata Bahasa + Grup A', en: 'Grammar + Group A' },
+  { id: 'Dengar & Meme · Grup A', en: 'Listen & Meme · A' },
+  { id: 'Tata Bahasa + Grup B', en: 'Grammar + Group B' },
+  { id: 'Tantangan + 5 Pasang', en: 'Drill + 5-Pair Match' },
+  { id: 'Bab Ini + 20% Bab Lalu', en: 'Full + 20% Prior Ch.' },
+  { id: 'K-Drama · Dialog Nyata', en: 'K-Drama · Real Story' },
 ];
 
 export const TOTAL_CHAPTERS = 150;

@@ -4,7 +4,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, Easing, Platform, Pressable, ScrollView, Switch, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import Svg, { Path } from 'react-native-svg';
+import Svg, { Circle, Path } from 'react-native-svg';
 import { ExamArt } from '../art';
 import { useLayoutMode } from '../components/DeviceFrame';
 import { HomeTiger } from '../components/HomeTiger';
@@ -31,7 +31,9 @@ import {
   planLabel,
   type PlanType,
 } from '../lib/accessControl';
+import { CHAPTER_NODES } from '../lib/quizEngine';
 import { Tab, useNav } from '../nav';
+import { playSfx } from '../sfx';
 import { todayIdx, useDisplayName, useStore, useSubscription } from '../store';
 import { C, shadow } from '../theme';
 import { STEP_NAMES, TRACK_META, type Track } from '../types';
@@ -130,30 +132,106 @@ function NodePulse({ on, children }: { on: boolean; children: React.ReactNode })
   );
 }
 
-/* ---------- 5+1 Winding Pastel Blossom Macaron Roadmap ---------- */
+/* ---------- 6-Node Multi-Session Pastel Roadmap + Circular Progress Ring + Final Reward Chest ---------- */
 const ROW_H = 160;
 const MAP_TOP = 104;
 
+const NODE_PALETTE: { bg: string; ring: string; border: string; iconColor: string }[] = [
+  { bg: '#E6F4FE', ring: '#5A9FD6', border: '#B8DDF8', iconColor: '#3B82C4' }, // learn_a (school)
+  { bg: '#E9F8F1', ring: '#45B874', border: '#A7E6C1', iconColor: '#2E9659' }, // practice_a (barbell)
+  { bg: '#EEF2FF', ring: '#6874C8', border: '#C7D2FE', iconColor: '#4F5BB8' }, // learn_b (school)
+  { bg: '#FFF7E8', ring: '#F4A950', border: '#FCD9A4', iconColor: '#D48224' }, // practice_b (barbell)
+  { bg: '#F3EEFC', ring: '#8B6FD4', border: '#D7C7FA', iconColor: '#6D4EC2' }, // review (shuffle)
+  { bg: '#FFF0F5', ring: '#EC6A91', border: '#FBC5D6', iconColor: '#D64572' }, // story (film)
+];
+
+function CircularProgressRing({
+  size,
+  strokeWidth,
+  progress,
+  color,
+  trackColor = '#DCECF8',
+  children,
+}: {
+  size: number;
+  strokeWidth: number;
+  progress: number;
+  color: string;
+  trackColor?: string;
+  children: React.ReactNode;
+}) {
+  const clamped = Math.max(0, Math.min(1, progress));
+  const r = (size - strokeWidth) / 2;
+  const cx = size / 2;
+  const cy = size / 2;
+  const circ = 2 * Math.PI * r;
+  const dashOffset = circ * (1 - clamped);
+
+  return (
+    <View style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }}>
+      <Svg width={size} height={size} style={{ position: 'absolute', left: 0, top: 0 }}>
+        <Circle
+          cx={cx}
+          cy={cy}
+          r={r}
+          stroke={trackColor}
+          strokeWidth={strokeWidth}
+          fill="none"
+        />
+        {clamped > 0 ? (
+          <Circle
+            cx={cx}
+            cy={cy}
+            r={r}
+            stroke={color}
+            strokeWidth={strokeWidth}
+            strokeLinecap="round"
+            strokeDasharray={`${circ} ${circ}`}
+            strokeDashoffset={dashOffset}
+            fill="none"
+            rotation={-90}
+            origin={`${cx}, ${cy}`}
+          />
+        ) : null}
+      </Svg>
+      {children}
+    </View>
+  );
+}
+
 function ChapterRoadmap({
+  track,
   done,
   chapterNum,
   chapterHook,
   onOpenStep,
+  onClaimChest,
 }: {
+  track: Track;
   done: number;
   chapterNum: number;
   chapterHook: string;
   onOpenStep: (stepIdx: number) => void;
+  onClaimChest: () => void;
 }) {
   const { s } = useStore();
   const { width: winW } = useLayoutMode();
   const nl = s.nl;
   const [measuredW, setMeasuredW] = useState(0);
   const w = measuredW || Math.max(320, winW - 24);
-  const H = MAP_TOP + 6 * ROW_H + 44;
-  const activeIdx = Math.min(5, done);
-  const pts = STEP_NAMES.map((_, i) => ({
-    x: w * (i % 2 === 0 ? 0.29 : 0.71),
+  const isHangul = chapterNum <= 2;
+  const chKey = `${track}:${chapterNum}`;
+  const chNodesProgress = s.nodeProgress[chKey] ?? {};
+  const chestClaimed = s.claimedChests.includes(chKey);
+  const chestReady = done >= 6 && !chestClaimed;
+
+  // 6 learning nodes + 1 final reward chest (total 7 stops for Ch.3..150, 6 for Hangul Ch.1..2)
+  const totalStops = isHangul ? 6 : 7;
+  const H = MAP_TOP + totalStops * ROW_H + 38;
+  const activeIdx = done < 6 ? done : isHangul ? 5 : 6;
+
+  const pts = Array.from({ length: totalStops }, (_, i) => ({
+    x: i === 6 ? w * 0.5 : w * (i % 2 === 0 ? 0.29 : 0.71),
     y: MAP_TOP + i * ROW_H + 34,
   }));
 
@@ -167,19 +245,20 @@ function ChapterRoadmap({
     >
       {/* Subtle floating white clouds matching user roadmap mockup */}
       <Ionicons name="cloud" size={64} color="rgba(255,255,255,0.85)" style={{ position: 'absolute', left: -6, top: 220 }} />
-      <Ionicons name="cloud" size={76} color="rgba(255,255,255,0.82)" style={{ position: 'absolute', right: -10, top: 390 }} />
-      <Ionicons name="cloud" size={58} color="rgba(255,255,255,0.85)" style={{ position: 'absolute', left: -4, bottom: 135 }} />
+      <Ionicons name="cloud" size={76} color="rgba(255,255,255,0.82)" style={{ position: 'absolute', right: -10, top: 400 }} />
+      <Ionicons name="cloud" size={58} color="rgba(255,255,255,0.85)" style={{ position: 'absolute', left: -4, bottom: 185 }} />
 
       {w > 0 ? (
         <Svg width={w} height={H} style={{ position: 'absolute', left: 0, top: 0 }}>
           {pts.slice(0, -1).map((p, i) => {
             const q = pts[i + 1];
             const mx = (p.x + q.x) / 2;
+            const lit = i < done;
             return (
               <Path
                 key={i}
                 d={`M${p.x} ${p.y} C${mx} ${p.y} ${mx} ${q.y} ${q.x} ${q.y}`}
-                stroke={i < done ? '#8BC6F2' : '#DCECF8'}
+                stroke={lit ? '#8BC6F2' : '#DCECF8'}
                 strokeWidth={5.5}
                 strokeLinecap="round"
                 fill="none"
@@ -190,29 +269,73 @@ function ChapterRoadmap({
       ) : null}
 
       {w > 0
-        ? STEP_NAMES.map((stepName, i) => {
-            const isDone = i < done;
+        ? CHAPTER_NODES.map((nodeSpec, i) => {
+            const totalSessions = isHangul ? 1 : nodeSpec.sessions;
+            const storedDone = chNodesProgress[i]?.completedSessions ?? 0;
+            const isDone = i < done || storedDone >= totalSessions;
+            const completedSessions = isDone ? totalSessions : Math.min(totalSessions, storedDone);
+            const ringRatio = totalSessions > 0 ? completedSessions / totalSessions : 0;
             const current = i === activeIdx;
             const locked = i > done;
-            const isExam = i === 5;
+            const palette = NODE_PALETTE[i] ?? NODE_PALETTE[0];
+
             return (
               <Tap
-                key={i}
+                key={nodeSpec.type}
                 onPress={locked ? undefined : () => onOpenStep(i)}
-                style={{ position: 'absolute', top: pts[i].y - 57, left: pts[i].x - 90, width: 180, alignItems: 'center' }}
+                style={{ position: 'absolute', top: pts[i].y - 58, left: pts[i].x - 94, width: 188, alignItems: 'center' }}
               >
                 <NodePulse on={current}>
-                  <View style={{ opacity: locked ? 0.56 : 1, alignItems: 'center', justifyContent: 'center' }}>
-                    <Img k={ROAD_MACS[i]} width={isExam ? 144 : 134} />
+                  <View style={{ opacity: locked ? 0.52 : 1, alignItems: 'center', justifyContent: 'center' }}>
+                    {isHangul ? (
+                      <View style={{ alignItems: 'center', justifyContent: 'center' }}>
+                        <Img k={ROAD_MACS[i]} width={i === 5 ? 144 : 134} />
+                      </View>
+                    ) : (
+                      <CircularProgressRing
+                        size={104}
+                        strokeWidth={7}
+                        progress={isDone ? 1 : ringRatio}
+                        color={isDone ? C.green : palette.ring}
+                        trackColor={locked ? '#E6EFF7' : '#D9ECFB'}
+                      >
+                        <View
+                          style={{
+                            width: 82,
+                            height: 82,
+                            borderRadius: 41,
+                            backgroundColor: isDone ? C.greenBg : current ? '#FFFFFF' : palette.bg,
+                            borderWidth: 2.5,
+                            borderColor: isDone ? C.greenLine : current ? palette.ring : palette.border,
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            ...shadow,
+                          }}
+                        >
+                          <Ionicons
+                            name={nodeSpec.icon}
+                            size={34}
+                            color={isDone ? C.green : locked ? C.muted : palette.iconColor}
+                          />
+                        </View>
+                      </CircularProgressRing>
+                    )}
+
+                    {/* Multi-session fraction pill (e.g. 1/2, 2/2) or checkmark */}
                     {isDone ? (
-                      <Ionicons
-                        name="checkmark-circle"
-                        size={28}
-                        color={C.green}
-                        style={{ position: 'absolute', right: 2, bottom: 2, backgroundColor: '#fff', borderRadius: 14 }}
-                      />
-                    ) : null}
-                    {locked ? (
+                      <View
+                        style={{
+                          position: 'absolute',
+                          right: isHangul ? 2 : 2,
+                          bottom: isHangul ? 2 : 2,
+                          backgroundColor: '#fff',
+                          borderRadius: 14,
+                          padding: 1,
+                        }}
+                      >
+                        <Ionicons name="checkmark-circle" size={26} color={C.green} />
+                      </View>
+                    ) : locked ? (
                       <View
                         style={{
                           position: 'absolute', right: 4, bottom: 4, width: 26, height: 26, borderRadius: 13,
@@ -221,12 +344,31 @@ function ChapterRoadmap({
                       >
                         <Ionicons name="lock-closed" size={14} color={C.muted} />
                       </View>
+                    ) : !isHangul ? (
+                      <View
+                        style={{
+                          position: 'absolute',
+                          right: -2,
+                          bottom: 2,
+                          backgroundColor: current ? palette.ring : '#fff',
+                          borderWidth: 1.5,
+                          borderColor: palette.ring,
+                          borderRadius: 11,
+                          paddingHorizontal: 7,
+                          paddingVertical: 2,
+                          ...shadow,
+                        }}
+                      >
+                        <Text style={{ fontSize: 11, fontWeight: '800', color: current ? '#fff' : palette.iconColor }}>
+                          {completedSessions}/{totalSessions}
+                        </Text>
+                      </View>
                     ) : null}
                   </View>
                 </NodePulse>
 
                 {current ? (
-                  <View pointerEvents="none" style={{ position: 'absolute', top: isExam ? -52 : -56, left: (180 - 82) / 2 }}>
+                  <View pointerEvents="none" style={{ position: 'absolute', top: -64, left: (188 - 82) / 2 }}>
                     <TigerHop />
                   </View>
                 ) : null}
@@ -234,19 +376,92 @@ function ChapterRoadmap({
                 <Text
                   numberOfLines={1}
                   style={{
-                    fontSize: 13.5, fontWeight: current || isExam ? '800' : '700',
-                    color: current ? C.skyDark : locked ? C.muted : C.text, textAlign: 'center', marginTop: 4,
+                    fontSize: 13.5, fontWeight: current || i === 5 ? '800' : '700',
+                    color: current ? C.skyDark : locked ? C.muted : C.text, textAlign: 'center', marginTop: 6,
                   }}
                 >
-                  {i + 1}. {stepLabelFor(chapterNum, i, nl) || stepName[nl]}
+                  {i + 1}. {stepLabelFor(chapterNum, i, nl) || nodeSpec.title[nl] || STEP_NAMES[i][nl]}
                 </Text>
-                <Text numberOfLines={1} style={{ fontSize: 11.5, color: C.sub, textAlign: 'center' }}>
-                  {stepSubFor(chapterNum, i, nl) || (isExam ? (nl === 'id' ? 'Ujian Akhir Bab' : 'Chapter Test') : i === 0 ? chapterHook : '')}
+                <Text numberOfLines={1} style={{ fontSize: 11.5, color: C.sub, textAlign: 'center', marginTop: 1 }}>
+                  {isHangul
+                    ? stepSubFor(chapterNum, i, nl) || chapterHook
+                    : `${nodeSpec.sub[nl]} · ${totalSessions} ${nl === 'id' ? 'sesi' : totalSessions > 1 ? 'sessions' : 'session'}`}
                 </Text>
               </Tap>
             );
           })
         : null}
+
+      {/* Final Chapter Reward Chest (Node 7) for Chapters 3..150 */}
+      {w > 0 && !isHangul ? (
+        <Tap
+          onPress={done < 6 ? undefined : onClaimChest}
+          style={{ position: 'absolute', top: pts[6].y - 54, left: pts[6].x - 98, width: 196, alignItems: 'center' }}
+        >
+          <NodePulse on={chestReady}>
+            <View
+              style={{
+                width: 92,
+                height: 92,
+                borderRadius: 26,
+                backgroundColor: chestClaimed ? C.greenBg : chestReady ? '#FEF3C7' : '#F1F5F9',
+                borderWidth: 3,
+                borderColor: chestClaimed ? C.green : chestReady ? '#F59E0B' : '#CBD5E1',
+                alignItems: 'center',
+                justifyContent: 'center',
+                opacity: done < 6 ? 0.6 : 1,
+                ...shadow,
+              }}
+            >
+              <Ionicons
+                name={chestClaimed ? 'checkmark-done-circle' : 'gift'}
+                size={40}
+                color={chestClaimed ? C.green : chestReady ? '#D97706' : C.muted}
+              />
+              {chestReady ? (
+                <View
+                  style={{
+                    position: 'absolute',
+                    top: -10,
+                    backgroundColor: '#F59E0B',
+                    borderRadius: 10,
+                    paddingHorizontal: 8,
+                    paddingVertical: 2,
+                  }}
+                >
+                  <Text style={{ fontSize: 10.5, fontWeight: '900', color: '#fff' }}>+50 XP</Text>
+                </View>
+              ) : null}
+            </View>
+          </NodePulse>
+          {chestReady ? (
+            <View pointerEvents="none" style={{ position: 'absolute', top: -66, left: (196 - 82) / 2 }}>
+              <TigerHop />
+            </View>
+          ) : null}
+          <Text
+            numberOfLines={1}
+            style={{
+              fontSize: 13.5,
+              fontWeight: '800',
+              color: chestClaimed ? C.green : chestReady ? '#B45309' : C.muted,
+              textAlign: 'center',
+              marginTop: 7,
+            }}
+          >
+            {chestClaimed
+              ? (nl === 'id' ? 'Hadiah Bab Diklaim!' : 'Chapter Chest Claimed!')
+              : (nl === 'id' ? 'Kotak Hadiah Akhir' : 'Chapter Reward Chest')}
+          </Text>
+          <Text numberOfLines={1} style={{ fontSize: 11.5, color: C.sub, textAlign: 'center' }}>
+            {chestClaimed
+              ? (nl === 'id' ? 'Selesai 6/6 node' : 'All 6 nodes mastered')
+              : done >= 6
+                ? (nl === 'id' ? 'Ketuk untuk klaim +50 XP!' : 'Tap to claim +50 Bonus XP!')
+                : (nl === 'id' ? 'Selesaikan 6 node untuk membuka' : 'Finish all 6 nodes to unlock')}
+          </Text>
+        </Tap>
+      ) : null}
     </View>
   );
 }
@@ -422,7 +637,7 @@ function ChapterStrip({ track }: { track: Track }) {
 /* ---------- 1. Learn Tab (Home Screen) ---------- */
 export function HomeScreen() {
   const displayName = useDisplayName();
-  const { s, set } = useStore();
+  const { s, set, claimChapterChest } = useStore();
   const { sub, isAdmin, plan, trialActive, trialDaysLeft } = useSubscription();
   const nav = useNav();
   const ins = useSafeAreaInsets();
@@ -434,7 +649,19 @@ export function HomeScreen() {
   const track = s.track;
   const chNum = s.currentChapter[track];
   const ch = getChapter(track, chNum);
-  const done = s.chapterSteps[`${track}:${chNum}`] ?? 0;
+  const chKey = `${track}:${chNum}`;
+  const done = s.chapterSteps[chKey] ?? 0;
+  const chNodesProgress = s.nodeProgress[chKey] ?? {};
+  const isHangul = chNum <= 2;
+  const totalChapterSessions = isHangul ? 6 : CHAPTER_NODES.reduce((sum, n) => sum + n.sessions, 0);
+  const doneChapterSessions = isHangul
+    ? done
+    : CHAPTER_NODES.reduce((sum, n, idx) => {
+        if (idx < done) return sum + n.sessions;
+        return sum + Math.min(n.sessions, chNodesProgress[idx]?.completedSessions ?? 0);
+      }, 0);
+  const chestClaimed = s.claimedChests.includes(chKey);
+  const chestReady = !isHangul && done >= 6 && !chestClaimed;
   const chPlanOk = canAccessChapter(sub, chNum, track, isAdmin);
   const cp = checkpointAfterChapter(track, chNum);
   const cpReady = !!cp && done >= 6 && !s.checkpointsPassed.includes(cp.id);
@@ -446,6 +673,18 @@ export function HomeScreen() {
       return;
     }
     nav.push({ name: 'lesson', track, chapter: chNum, step: stepIdx });
+  };
+
+  const handleClaimChest = () => {
+    if (done < 6) return;
+    if (claimChapterChest(track, chNum, 50)) {
+      playSfx('perfect', s.sound);
+      showToast(
+        nl === 'id'
+          ? `🎁 Kotak Hadiah Bab ${chNum} terbuka! +50 Bonus XP!`
+          : `🎁 Chapter ${chNum} Reward Chest opened! +50 Bonus XP!`,
+      );
+    }
   };
 
   const switchTrackGated = (target: Track) => {
@@ -580,11 +819,19 @@ export function HomeScreen() {
           </View>
 
           <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 10, marginBottom: 12 }}>
-            <Progress value={done / 6} style={{ flex: 1 }} />
-            <Text style={{ marginLeft: 8, color: C.sub, fontSize: 12.5, fontWeight: '700' }}>{done}/6</Text>
+            <Progress value={doneChapterSessions / Math.max(1, totalChapterSessions)} style={{ flex: 1 }} />
+            <Text style={{ marginLeft: 8, color: C.sub, fontSize: 12.5, fontWeight: '700' }}>
+              {isHangul ? `${done}/6` : `${doneChapterSessions}/${totalChapterSessions} ${nl === 'id' ? 'sesi' : 'sessions'}`}
+            </Text>
           </View>
 
-          {cpReady && cp ? (
+          {chestReady ? (
+            <CTA
+              label={nl === 'id' ? '🎁 Klaim Kotak Hadiah (+50 XP)' : '🎁 Claim Chapter Chest (+50 XP)'}
+              icon="gift"
+              onPress={handleClaimChest}
+            />
+          ) : cpReady && cp ? (
             <CTA
               label={cp.kind === 'final' ? tr('finalExamReady', nl) : `${tr('miniTestReady', nl)} (${cp.title[nl]})`}
               icon="school"
@@ -601,8 +848,8 @@ export function HomeScreen() {
               label={
                 !chPlanOk
                   ? (nl === 'id' ? '👑 Buka Bab Ini dengan Pro' : '👑 Unlock Chapter with Pro')
-                  : done > 0 && done < 6
-                    ? `${tr('continueLearning', nl)} · Step ${done + 1}/6`
+                  : done < 6 && doneChapterSessions > 0
+                    ? `${tr('continueLearning', nl)} · ${CHAPTER_NODES[done]?.title[nl] ?? `Node ${done + 1}`}`
                     : tr('startLearning', nl)
               }
               icon={chPlanOk ? 'play' : 'lock-closed'}
@@ -611,12 +858,14 @@ export function HomeScreen() {
           )}
         </Card>
 
-        {/* Winding 5+1 Pastel Blossom Macaron Roadmap */}
+        {/* Winding 6-Node Multi-Session Roadmap + Circular Progress Rings + Reward Chest */}
         <ChapterRoadmap
+          track={track}
           done={done}
           chapterNum={chNum}
           chapterHook={ch.hook}
           onOpenStep={openStepGated}
+          onClaimChest={handleClaimChest}
         />
 
         {/* 150-Chapter Strip + 3-Chapter Check Tests + Ch.150 Final Exam */}
