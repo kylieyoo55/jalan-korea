@@ -1057,11 +1057,12 @@ function MemeSentenceExercise({
   onSubmit: (ok: boolean, canonical: string, isAlternative?: boolean) => void;
 }) {
   const [chosen, setChosen] = useState<number[]>([]);
-  const symbolColors: Record<'=' | '≠' | '>' | '<', { bg: string; border: string; fg: string }> = {
+  const symbolColors: Record<'=' | '≠' | '>' | '<' | '?', { bg: string; border: string; fg: string }> = {
     '=': { bg: '#E0F2FE', border: '#38BDF8', fg: '#0369A1' },
     '≠': { bg: '#FFE4E6', border: '#FB7185', fg: '#BE123C' },
     '>': { bg: '#FEF3C7', border: '#F59E0B', fg: '#B45309' },
     '<': { bg: '#EDE9FE', border: '#A78BFA', fg: '#6D28D9' },
+    '?': { bg: '#EEF2FF', border: '#6366F1', fg: '#4338CA' },
   };
   const sc = symbolColors[payload.memeSymbol];
 

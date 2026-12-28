@@ -379,9 +379,9 @@ function buildMemeSentence(s: SentenceItem, nl: NL): QuizQuestion {
     romanization: s.romanization,
     audioUrl: s.audioUrl,
     memeImageUrl: s.memeImageUrl,
-    memeAssetKey: s.memeAssetKey ?? 'meme_tiger_coffee',
+    memeAssetKey: s.memeAssetKey ?? 'meme_talking_chat',
     memeSymbol: sym,
-    memeCaption: MEME_SYMBOL_HINT[sym],
+    memeCaption: s.memeCaption ?? MEME_SYMBOL_HINT[sym],
     answerBlocks,
     blocks: shuffle([...answerBlocks, ...distractors]),
     acceptedAnswers: s.acceptedAnswers,
@@ -393,6 +393,13 @@ function buildMemeSentence(s: SentenceItem, nl: NL): QuizQuestion {
     type: 'meme_sentence',
     payload,
   };
+}
+
+/** Orders meme candidates by semantic match strength descending (randomized within equal score tiers). */
+function buildPrioritizedMemeBag(sentences: SentenceItem[], nl: NL): QuizQuestion[] {
+  const shuffled = shuffle(sentences);
+  shuffled.sort((a, b) => (b.memeMatchScore ?? 1) - (a.memeMatchScore ?? 1));
+  return shuffled.map((s) => buildMemeSentence(s, nl));
 }
 
 /* ---------- No-Adjacent-Same-Type Ordering (Shuffle Bag Scheduler) ---------- */
@@ -508,6 +515,19 @@ export function buildNodeSession({
     return added;
   };
 
+  /** Priority-ordered draw (used for meme_sentence so strongest semantic matches are picked first). */
+  const drawOrderedFromBag = (candidates: QuizQuestion[], count: number): number => {
+    let added = 0;
+    for (const q of candidates) {
+      if (added >= count) break;
+      if (pickedSigs.has(q.signature)) continue;
+      pickedSigs.add(q.signature);
+      chosen.push(q);
+      added++;
+    }
+    return added;
+  };
+
   let grammarCard: GrammarCard | undefined;
   let hasStoryDialogue = false;
 
@@ -523,20 +543,20 @@ export function buildNodeSession({
       const transBag = sA.map((s) => buildTranslationBlank(s, nl, allSearchSentences));
       const listenBag = sA.map((s) => buildListenBlank(s, nl, true));
       const sentChoiceBag = sA.map((s) => buildSentenceChoice(s, nl, allSearchSentences));
-      const memeBag = sA.map((s) => buildMemeSentence(s, nl));
+      const memeBag = buildPrioritizedMemeBag(sA, nl);
 
       if (sessionIndex === 0) {
         drawFromBag(picBag, 2);
         drawFromBag(vocBag, 1);
         drawFromBag(listenBag, 1);
         drawFromBag(transBag, 1);
-        drawFromBag(memeBag, 1);
+        drawOrderedFromBag(memeBag, 1);
       } else {
         // Session 2 shifts exercise types on Group A so content is reinforced without any duplicate signatures
         drawFromBag(transBag, 2);
         drawFromBag(sentChoiceBag, 2);
         drawFromBag(listenBag, 1);
-        drawFromBag(memeBag, 1);
+        drawOrderedFromBag(memeBag, 1);
       }
 
       // Top up to 6 core questions from remaining unused Group A bag if needed
@@ -556,21 +576,21 @@ export function buildNodeSession({
       const listenBag = sA.map((s) => buildListenBlank(s, nl, true));
       const transBag = sA.map((s) => buildTranslationBlank(s, nl, allSearchSentences));
       const sentChoiceBag = sA.map((s) => buildSentenceChoice(s, nl, allSearchSentences));
-      const memeBag = sA.map((s) => buildMemeSentence(s, nl));
+      const memeBag = buildPrioritizedMemeBag(sA, nl);
       const vocBag = wA.map((w, idx) => buildVocabChoice(w, 'audio', nl, allSearchWords, idx));
       const picBag = wA.map((w, idx) => buildVocabChoice(w, 'picture', nl, allSearchWords, idx + 2));
 
       if (sessionIndex === 0) {
         drawFromBag(listenBag, 2);
         drawFromBag(transBag, 2);
-        drawFromBag(memeBag, 2);
+        drawOrderedFromBag(memeBag, 2);
         drawFromBag(sentChoiceBag, 1);
         drawFromBag(vocBag, 1);
       } else {
         drawFromBag(transBag, 2);
         drawFromBag(listenBag, 2);
         drawFromBag(sentChoiceBag, 2);
-        drawFromBag(memeBag, 1);
+        drawOrderedFromBag(memeBag, 1);
         drawFromBag([buildMatchingPairs(wA.length >= 5 ? wA : allChapterWords, nl, `practice_a_s${sessionIndex}`)], 1);
       }
 
@@ -590,19 +610,19 @@ export function buildNodeSession({
       const transBag = sB.map((s) => buildTranslationBlank(s, nl, allSearchSentences));
       const listenBag = sB.map((s) => buildListenBlank(s, nl, true));
       const sentChoiceBag = sB.map((s) => buildSentenceChoice(s, nl, allSearchSentences));
-      const memeBag = sB.map((s) => buildMemeSentence(s, nl));
+      const memeBag = buildPrioritizedMemeBag(sB, nl);
 
       if (sessionIndex === 0) {
         drawFromBag(picBag, 2);
         drawFromBag(vocBag, 1);
         drawFromBag(listenBag, 1);
         drawFromBag(transBag, 1);
-        drawFromBag(memeBag, 1);
+        drawOrderedFromBag(memeBag, 1);
       } else {
         drawFromBag(transBag, 2);
         drawFromBag(sentChoiceBag, 2);
         drawFromBag(listenBag, 1);
-        drawFromBag(memeBag, 1);
+        drawOrderedFromBag(memeBag, 1);
       }
 
       const fallbackB = [...picBag, ...vocBag, ...transBag, ...listenBag, ...sentChoiceBag];
@@ -620,14 +640,14 @@ export function buildNodeSession({
       const listenBag = sB.map((s) => buildListenBlank(s, nl, false));
       const transBag = sB.map((s) => buildTranslationBlank(s, nl, allSearchSentences));
       const sentChoiceBag = sB.map((s) => buildSentenceChoice(s, nl, allSearchSentences));
-      const memeBag = sB.map((s) => buildMemeSentence(s, nl));
+      const memeBag = buildPrioritizedMemeBag(sB, nl);
       const vocBag = wB.map((w, idx) => buildVocabChoice(w, 'audio', nl, allSearchWords, idx + 5));
       const picBag = wB.map((w, idx) => buildVocabChoice(w, 'picture', nl, allSearchWords, idx + 7));
 
       drawFromBag(listenBag, 2);
       drawFromBag(transBag, 2);
       drawFromBag(sentChoiceBag, 2);
-      drawFromBag(memeBag, 1);
+      drawOrderedFromBag(memeBag, 1);
       drawFromBag([buildMatchingPairs(wB.length >= 5 ? wB : allChapterWords, nl, `practice_b_s${sessionIndex}`)], 1);
 
       const fallbackPB = [...listenBag, ...transBag, ...sentChoiceBag, ...vocBag, ...picBag, ...memeBag];
@@ -640,7 +660,7 @@ export function buildNodeSession({
       const curListen = allChapterSentences.map((s) => buildListenBlank(s, nl, false));
       const curTrans = allChapterSentences.map((s) => buildTranslationBlank(s, nl, allSearchSentences));
       const curSentChoice = allChapterSentences.map((s) => buildSentenceChoice(s, nl, allSearchSentences));
-      const curMeme = allChapterSentences.map((s) => buildMemeSentence(s, nl));
+      const curMeme = buildPrioritizedMemeBag(allChapterSentences, nl);
       const curVoc = allChapterWords.map((w, idx) => buildVocabChoice(w, idx % 2 === 0 ? 'audio' : 'picture', nl, allSearchWords, idx));
 
       // 20% (2 out of 9–10 questions) drawn strictly from the previous chapter when available
@@ -660,7 +680,7 @@ export function buildNodeSession({
       drawFromBag(curListen, 2);
       drawFromBag(curTrans, 2);
       drawFromBag(curSentChoice, 1);
-      drawFromBag(curMeme, 1);
+      drawOrderedFromBag(curMeme, 1);
 
       const fallbackRev = [...curVoc, ...curListen, ...curTrans, ...curSentChoice, ...curMeme];
       if (chosen.length < 8) drawFromBag(fallbackRev, 8 - chosen.length);
@@ -680,12 +700,12 @@ export function buildNodeSession({
       const listenBag = allSents.map((s) => buildListenBlank(s, nl, false));
       const transBag = allSents.map((s) => buildTranslationBlank(s, nl, allSearchSentences));
       const sentChoiceBag = allSents.map((s) => buildSentenceChoice(s, nl, allSearchSentences));
-      const memeBag = allSents.map((s) => buildMemeSentence(s, nl));
+      const memeBag = buildPrioritizedMemeBag(allSents, nl);
 
       drawFromBag(listenBag, 1);
       drawFromBag(transBag, 1);
       drawFromBag(sentChoiceBag, 1);
-      drawFromBag(memeBag, 1);
+      drawOrderedFromBag(memeBag, 1);
       drawFromBag([buildMatchingPairs(allChapterWords, nl, `story_s${sessionIndex}`)], 1);
       break;
     }

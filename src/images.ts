@@ -14,6 +14,13 @@ export const IMG = {
   meme_tiger_coffee: { src: require('../assets/img/meme_tiger_coffee.jpg'), ar: 1.3333 },
   meme_puppy_food: { src: require('../assets/img/meme_puppy_food.jpg'), ar: 1.3333 },
   meme_cat_sleepy: { src: require('../assets/img/meme_cat_sleepy.jpg'), ar: 1.3333 },
+  meme_tiger_broke: { src: require('../assets/img/meme_tiger_broke.jpg'), ar: 1.3333 },
+  meme_cat_nope: { src: require('../assets/img/meme_cat_nope.jpg'), ar: 1.3333 },
+  meme_tiger_confused: { src: require('../assets/img/meme_tiger_confused.jpg'), ar: 1.3333 },
+  meme_puppy_travel: { src: require('../assets/img/meme_puppy_travel.jpg'), ar: 1.3333 },
+  meme_puppy_happy: { src: require('../assets/img/meme_puppy_happy.jpg'), ar: 1.3333 },
+  meme_asking_friend: { src: require('../assets/img/meme_asking_friend.jpg'), ar: 1.3333 },
+  meme_talking_chat: { src: require('../assets/img/meme_talking_chat.jpg'), ar: 1.3333 },
 
   // Custom 6 pastel blossom macaron roadmap nodes (5 learning steps + 1 golden crown exam node)
   road_mac_1: { src: require('../assets/img/road_mac_1.png'), ar: 1.1818 },

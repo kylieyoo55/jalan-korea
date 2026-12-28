@@ -4,7 +4,7 @@ import { lookupStudioAudio } from './audioBank';
 import { romanizeKorean } from './romanize';
 import { shuffle } from './shuffle';
 import type { Chapter, G, Word } from '../types';
-import type { GrammarCard, SentenceItem } from '../types/quizEngine';
+import type { GrammarCard, MemeSymbol, SentenceItem } from '../types/quizEngine';
 
 export interface HydratedChapterContent {
   grammarA: GrammarCard;
@@ -14,8 +14,6 @@ export interface HydratedChapterContent {
   sentencesA: SentenceItem[];
   sentencesB: SentenceItem[];
 }
-
-const MEME_ASSETS: ImgKey[] = ['meme_tiger_coffee', 'meme_puppy_food', 'meme_cat_sleepy'];
 
 /** Maps common Korean / English meanings to intuitive visual emojis for vocab_picture cards. */
 const EMOJI_RULES: [RegExp, string][] = [
@@ -128,34 +126,170 @@ export function generateAcceptedAnswers(ko: string, blocks: string[]): string[] 
   return out;
 }
 
-/** Chooses an intuitive meme comparison/identity symbol based on sentence meaning. */
-export function inferMemeSymbol(ko: string, en: string): '=' | '≠' | '>' | '<' {
-  const combined = `${ko} ${en}`.toLowerCase();
-  if (/(아니|안\s|못\s|없어요|없습니다|말고|하지 마|don't|not |never|no |cannot|can't|bukan|tidak|jangan)/.test(combined)) {
-    return '≠';
-  }
-  if (/(더\s|좋아|맛있|최고|크|많|빨리|보다|better|more|bigger|love|best|delicious|lebih|suka|enak)/.test(combined)) {
-    return '>';
-  }
-  if (/(작|조금|적|덜|싸|가볍|짧|less|small|little|cheap|short|sedikit|kecil|murah)/.test(combined)) {
-    return '<';
-  }
-  return '=';
+export interface MemeSceneMatch {
+  assetKey: ImgKey;
+  symbol: MemeSymbol;
+  caption: G;
+  score: number;
 }
 
-/** Picks an intuitive 3D clay animal meme image for a sentence. */
-export function pickMemeAsset(ko: string, en: string, seedIdx: number): ImgKey {
-  const hay = `${ko} ${en}`.toLowerCase();
-  if (/(커피|카페|물|주스|차|마시|음료|빵|coffee|cafe|drink|tea|water|kopi|minum)/.test(hay)) {
-    return 'meme_tiger_coffee';
+const NEGATION_RE =
+  /(없어요|없어|없습니다|없는데|아니에요|아니야|아닙니다|안\s|못\s|말고|하지 마|싫어|don't|doesn't|didn't|not |never|no money|cannot|can't|dislike|bukan|tidak|jangan|belum|tanpa)/i;
+const QUESTION_RE =
+  /(\?$|뭐|무엇|어디|언제|누구|왜|어떻게|몇|무슨|어느|얼마|인가요|나요\?|까요\?|세요\?|어요\?|아요\?|what |where |when |who |why |how |which |are you |do you |can you |apa |di mana|kapan|siapa|mengapa|kenapa|bagaimana)/i;
+const POSITIVE_MORE_RE =
+  /(더\s|좋아|맛있|최고|크|많|빨리|보다|better|more|bigger|love|best|delicious|yummy|lebih|suka|enak|bagus)/i;
+const LESS_SMALL_RE = /(작|조금|적|덜|싸|가볍|짧|less|small|little|cheap|short|sedikit|kecil|murah)/i;
+
+/**
+ * Strictly matches a Korean sentence to a semantically fitting 3D clay animal meme scene.
+ * Food / coffee / sleepy scenes are NEVER used as generic fallbacks for unrelated sentences;
+ * neutral statements fall back cleanly to `meme_talking_chat` (two friends chatting).
+ */
+export function matchMemeScene(ko: string, en: string, idText = ''): MemeSceneMatch {
+  const hay = `${ko} ${en} ${idText}`.toLowerCase();
+  const isNeg = NEGATION_RE.test(hay);
+  const isQ = ko.trim().endsWith('?') || en.trim().endsWith('?') || QUESTION_RE.test(hay);
+
+  // 1. Money / Wallet / Broke / Price / Bank / Pay
+  if (
+    /(돈|지갑|비싸|싸요|싸다|가격|계산|카드|현금|은행|송금|월급|원\b|환전|money|wallet|broke|expensive|cheap|price|pay|paid|bank|cash|card|salary|cost|uang|dompet|mahal|murah|bayar|bank|gaji)/i.test(
+      hay,
+    )
+  ) {
+    if (isQ) {
+      return {
+        assetKey: 'meme_tiger_broke',
+        symbol: '?',
+        caption: { id: 'Harga / Uang (?)', en: 'Price / Money (?)' },
+        score: 4,
+      };
+    }
+    if (isNeg) {
+      return {
+        assetKey: 'meme_tiger_broke',
+        symbol: '≠',
+        caption: { id: 'Dompet kosong! (≠)', en: 'Empty wallet! (≠)' },
+        score: 4,
+      };
+    }
+    return {
+      assetKey: 'meme_tiger_broke',
+      symbol: /(비싸|expensive|mahal)/i.test(hay) ? '>' : LESS_SMALL_RE.test(hay) ? '<' : '=',
+      caption: { id: 'Uang & Belanja', en: 'Money & Shopping' },
+      score: 4,
+    };
   }
-  if (/(밥|음식|먹|식당|맛있|고기|김치|요리|배고|food|eat|rice|meal|delicious|makan|nasi|enak)/.test(hay)) {
-    return 'meme_puppy_food';
+
+  // 2. Questions — asking a friend vs puzzled curiosity
+  if (isQ) {
+    const isAskingSomeone =
+      /(씨|어디|가요|가세요|와요|오세요|누구|만나|몇\s*시|언제|뭐\s*해|뭐\s*하|같이|where|going|coming|who|when|are you|do you|di mana|pergi|siapa|kapan)/i.test(
+        hay,
+      );
+    if (isAskingSomeone) {
+      return {
+        assetKey: 'meme_asking_friend',
+        symbol: '?',
+        caption: { id: 'Bertanya pada teman (?)', en: 'Asking a friend (?)' },
+        score: 4,
+      };
+    }
+    return {
+      assetKey: 'meme_tiger_confused',
+      symbol: '?',
+      caption: { id: 'Penasaran / Bertanya (?)', en: 'Curious / Asking (?)' },
+      score: 4,
+    };
   }
-  if (/(공부|책|시간|피곤|자다|아침|일|회사|학교|시험|study|book|sleep|tired|work|school|belajar|tidur|kerja)/.test(hay)) {
-    return 'meme_cat_sleepy';
+
+  // 3. Coffee / Café / Drinks
+  if (
+    /(커피|카페|물\b|물을|물이|주스|녹차|홍차|차\s*한|라떼|아메리카노|음료|마시|마셔|마셨|빵|케이크|coffee|cafe|café|drink|drinking|tea|water|juice|latte|bakery|bread|cake|kopi|minum|air|jus|teh|roti|kue)/i.test(
+      hay,
+    )
+  ) {
+    return {
+      assetKey: 'meme_tiger_coffee',
+      symbol: isNeg ? '≠' : POSITIVE_MORE_RE.test(hay) ? '>' : '=',
+      caption: { id: 'Kafe & Minuman', en: 'Café & Drinks' },
+      score: 4,
+    };
   }
-  return MEME_ASSETS[seedIdx % MEME_ASSETS.length];
+
+  // 4. Food / Eating / Restaurant / Delicious / Hungry
+  if (
+    /(밥|음식|먹어|먹고|먹다|먹었|드시|식당|맛있|맛없|고기|김치|요리|배고|비빔밥|불고기|라면|점심|저녁|식사|반찬|food|eat|eating|ate|rice|meal|delicious|hungry|restaurant|lunch|dinner|dish|makan|nasi|enak|lapar|restoran)/i.test(
+      hay,
+    )
+  ) {
+    return {
+      assetKey: 'meme_puppy_food',
+      symbol: isNeg ? '≠' : POSITIVE_MORE_RE.test(hay) ? '>' : '=',
+      caption: { id: 'Makanan & Makan', en: 'Food & Eating' },
+      score: 4,
+    };
+  }
+
+  // 5. Negation / Refusal / Absence (general non-money, non-food negatives)
+  if (isNeg) {
+    return {
+      assetKey: 'meme_cat_nope',
+      symbol: '≠',
+      caption: { id: 'Bukan / Tidak (≠)', en: 'Nope! / Not (≠)' },
+      score: 3,
+    };
+  }
+
+  // 6. Travel / Transit / Going / Commute / Places (statements)
+  if (
+    /(가요|가다|가고|갔어요|갈\s*거|와요|오다|왔어요|버스|지하철|택시|공항|비행기|여행|길|역|출근|퇴근|학교에|회사에|집에|타요|타고|내려|go |going|went|come |bus|subway|taxi|airport|travel|station|trip|commute|pergi|datang|naik bus|kereta|stasiun|wisata)/i.test(
+      hay,
+    )
+  ) {
+    return {
+      assetKey: 'meme_puppy_travel',
+      symbol: '>',
+      caption: { id: 'Berangkat / Perjalanan', en: 'On the go!' },
+      score: 4,
+    };
+  }
+
+  // 7. Sleepy / Tired / Study / Work / Busy / Alarm / Health / Rest
+  if (
+    /(피곤|졸려|졸리|자요|자다|잤어요|잠|공부|책|시험|숙제|바빠|바쁘|힘들|쉬어|쉬고|일해|일하|야근|아프|아파|병원|약|늦었|늦어|알람|sleep|tired|exhausted|study|studying|exam|homework|busy|overtime|rest|sick|hospital|late|tidur|lelah|belajar|ujian|sibuk|sakit|terlambat)/i.test(
+      hay,
+    )
+  ) {
+    return {
+      assetKey: 'meme_cat_sleepy',
+      symbol: LESS_SMALL_RE.test(hay) ? '<' : '=',
+      caption: { id: 'Belajar / Kerja / Lelah', en: 'Study / Work / Tired' },
+      score: 4,
+    };
+  }
+
+  // 8. Happy / Greeting / Thanks / Love / Like / Positive
+  if (
+    /(좋아|좋아요|사랑|감사|고마|안녕|반가|행복|재미|최고|예쁘|멋있|기쁘|환영|축하|잘\s*지내|like|love|thank|hello|nice to meet|happy|good|great|fun|welcome|congrats|suka|cinta|terima kasih|halo|senang|bagus|seru)/i.test(
+      hay,
+    )
+  ) {
+    return {
+      assetKey: 'meme_puppy_happy',
+      symbol: POSITIVE_MORE_RE.test(hay) ? '>' : '=',
+      caption: { id: 'Senang / Salam / Suka', en: 'Happy / Greeting!' },
+      score: 3,
+    };
+  }
+
+  // 9. Universal Conversation Fallback (two cute friends chatting — ALWAYS natural for any everyday Korean statement)
+  return {
+    assetKey: 'meme_talking_chat',
+    symbol: POSITIVE_MORE_RE.test(hay) ? '>' : LESS_SMALL_RE.test(hay) ? '<' : '=',
+    caption: { id: 'Percakapan Sehari-hari', en: 'Everyday Chat' },
+    score: 1,
+  };
 }
 
 /** Picks 2–3 core target Korean words to blank out in `listen_blank`. */
@@ -205,6 +339,7 @@ function makeSentenceItem(
   const studioFemale = lookupStudioAudio(cleanKo, 'female');
   const studioMale = lookupStudioAudio(cleanKo, 'male');
   const audioUrl = (seedIdx % 2 === 0 ? studioFemale ?? studioMale : studioMale ?? studioFemale) ?? undefined;
+  const meme = matchMemeScene(cleanKo, en, idText);
 
   return {
     id,
@@ -218,8 +353,10 @@ function makeSentenceItem(
     distractors,
     blankTargets,
     acceptedAnswers,
-    memeAssetKey: pickMemeAsset(cleanKo, en, seedIdx),
-    memeSymbol: inferMemeSymbol(cleanKo, en),
+    memeAssetKey: meme.assetKey,
+    memeSymbol: meme.symbol,
+    memeCaption: meme.caption,
+    memeMatchScore: meme.score,
   };
 }
 
@@ -283,6 +420,7 @@ export function getHydratedChapterContent(ch: Chapter): HydratedChapterContent {
     explicitBlocks?: string[],
     explicitExtras?: string[],
   ) => {
+    if (ko.includes('→') || ko.includes('->')) return;
     const norm = normalizeSentence(ko);
     if (!norm || seenNorm.has(norm)) return;
     seenNorm.add(norm);
@@ -399,9 +537,10 @@ export function getHydratedChapterContent(ch: Chapter): HydratedChapterContent {
   return result;
 }
 
-export const MEME_SYMBOL_HINT: Record<'=' | '≠' | '>' | '<', G> = {
-  '=': { id: 'Sama / Adalah (=)', en: 'Is / Same (=)' },
-  '≠': { id: 'Bukan / Tidak (≠)', en: 'Not / Different (≠)' },
+export const MEME_SYMBOL_HINT: Record<MemeSymbol, G> = {
+  '=': { id: 'Percakapan (=)', en: 'Everyday Chat (=)' },
+  '≠': { id: 'Bukan / Tidak (≠)', en: 'Nope! / Not (≠)' },
   '>': { id: 'Lebih / Suka (>)', en: 'More / Better (>)' },
   '<': { id: 'Sedikit / Kecil (<)', en: 'Less / Smaller (<)' },
+  '?': { id: 'Bertanya (?)', en: 'Asking (?)' },
 };

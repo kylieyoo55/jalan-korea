@@ -44,6 +44,8 @@ export interface GrammarCard {
   examples: { ko: string; en: string; id: string }[];
 }
 
+export type MemeSymbol = '=' | '≠' | '>' | '<' | '?';
+
 export interface SentenceItem {
   id: string;
   group: 'A' | 'B';
@@ -58,7 +60,10 @@ export interface SentenceItem {
   acceptedAnswers?: string[]; // 복수 정답 허용 배열
   memeImageUrl?: string;      // 밈 퀴즈용 동물/호랑이 이미지 (URL 또는 에셋 키)
   memeAssetKey?: ImgKey;      // 로컬 번들 3D 클레이 밈 에셋 키
-  memeSymbol?: '=' | '≠' | '>' | '<';
+  memeSymbol?: MemeSymbol;
+  memeCaption?: G;
+  /** Semantic match confidence (4 = exact scene match, 3 = strong mood match, 1 = generic chat) */
+  memeMatchScore?: number;
 }
 
 export interface TranslationBlankPayload {
@@ -134,7 +139,7 @@ export interface MemeSentencePayload {
   audioUrl?: string;
   memeImageUrl?: string;
   memeAssetKey: ImgKey;
-  memeSymbol: '=' | '≠' | '>' | '<';
+  memeSymbol: MemeSymbol;
   memeCaption: G;
   answerBlocks: string[];
   blocks: string[];
