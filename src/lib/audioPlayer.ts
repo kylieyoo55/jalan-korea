@@ -33,23 +33,47 @@ export function stopAudioPlayer() {
   }
 }
 
-export function playUri(uri: string, onDone?: () => void, playbackRate = 1): boolean {
+export function playUri(
+  uri: string,
+  onDone?: () => void,
+  playbackRate = 1,
+  onError?: () => void,
+): boolean {
   initAudio();
   if (Platform.OS === 'web') {
     if (!webEl) return false;
-    webEl.onended = null;
-    webEl.onerror = null;
+    let settled = false;
+    const clearHandlers = () => {
+      if (!webEl) return;
+      webEl.onended = null;
+      webEl.onerror = null;
+    };
+    clearHandlers();
     webEl.pause();
     webEl.src = uri;
     webEl.defaultPlaybackRate = playbackRate;
     webEl.playbackRate = playbackRate;
     (webEl as HTMLAudioElement & { preservesPitch?: boolean }).preservesPitch = true;
     webEl.currentTime = 0;
-    webEl.onended = () => { if (webEl) webEl.onended = null; onDone?.(); };
-    webEl.onerror = () => { if (webEl) webEl.onerror = null; onDone?.(); };
-    webEl.play().catch(() => {
-      if (webEl) { webEl.onended = null; webEl.onerror = null; }
+    webEl.onended = () => {
+      if (settled) return;
+      settled = true;
+      clearHandlers();
       onDone?.();
+    };
+    webEl.onerror = () => {
+      if (settled) return;
+      settled = true;
+      clearHandlers();
+      if (onError) onError();
+      else onDone?.();
+    };
+    webEl.play().catch(() => {
+      if (settled) return;
+      settled = true;
+      clearHandlers();
+      if (onError) onError();
+      else onDone?.();
     });
     return true;
   }

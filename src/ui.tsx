@@ -227,7 +227,7 @@ export function sayKorean(
   if (preGeneratedUrl) {
     stopAllSpeech();
     const playRate = opts?.rate !== undefined ? Math.max(0.65, Math.min(1.2, opts.rate)) : 1;
-    if (playUri(preGeneratedUrl, opts?.onDone, playRate)) {
+    if (playUri(preGeneratedUrl, opts?.onDone, playRate, deviceFallback)) {
       opts?.onStart?.();
       return;
     }

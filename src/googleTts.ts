@@ -8,7 +8,11 @@ import { Platform } from 'react-native';
 import { playUri } from './lib/audioPlayer';
 
 const PROD_ORIGIN = (process.env.EXPO_PUBLIC_APP_URL ?? 'https://jalan-korea.vercel.app').replace(/\/$/, '');
-const TTS_ENDPOINT = Platform.OS === 'web' ? '/api/tts' : `${PROD_ORIGIN}/api/tts`;
+const isLocalWeb =
+  Platform.OS === 'web' &&
+  typeof window !== 'undefined' &&
+  /^(localhost|127\.0\.0\.1)$/i.test(window.location.hostname);
+const TTS_ENDPOINT = Platform.OS === 'web' && !isLocalWeb ? '/api/tts' : `${PROD_ORIGIN}/api/tts`;
 
 /** Always enabled via the secure `/api/tts` serverless proxy (falls back gracefully to device TTS if offline). */
 export const googleTtsOn = true;
@@ -83,7 +87,11 @@ function buildProxyUrl(speakText: string, zone: 'precise' | 'natural', ttsRate: 
   return `${TTS_ENDPOINT}?${qs}`;
 }
 
-const WEB_CACHE_NAME = 'jk-tts-mp3-v1';
+const WEB_CACHE_NAME = 'jk-tts-mp3-v2';
+
+function isAudioResponse(res: Response): boolean {
+  return res.ok && (res.headers.get('content-type') || '').toLowerCase().includes('audio/');
+}
 
 async function fetchProxyAudio(text: string, zone: 'precise' | 'natural', ttsRate: number, voice: Voice): Promise<string> {
   const speakText = normalizeKoreanSpeech(text);
@@ -97,12 +105,15 @@ async function fetchProxyAudio(text: string, zone: 'precise' | 'natural', ttsRat
       try {
         const c = await cacheStorage.open(WEB_CACHE_NAME);
         const hit = await c.match(url);
-        if (hit && hit.ok) {
+        if (hit && isAudioResponse(hit)) {
           const blob = await hit.blob();
           return URL.createObjectURL(blob);
         }
+        if (hit) {
+          c.delete(url).catch(() => {});
+        }
         const res = await fetch(url);
-        if (!res.ok) throw new Error(`TTS proxy ${res.status}`);
+        if (!isAudioResponse(res)) throw new Error(`TTS proxy invalid response (${res.status})`);
         c.put(url, res.clone()).catch(() => {});
         const blob = await res.blob();
         return URL.createObjectURL(blob);
@@ -111,7 +122,7 @@ async function fetchProxyAudio(text: string, zone: 'precise' | 'natural', ttsRat
       }
     }
     const res = await fetch(url);
-    if (!res.ok) throw new Error(`TTS proxy ${res.status}`);
+    if (!isAudioResponse(res)) throw new Error(`TTS proxy invalid response (${res.status})`);
     const blob = await res.blob();
     return URL.createObjectURL(blob);
   }
@@ -120,7 +131,7 @@ async function fetchProxyAudio(text: string, zone: 'precise' | 'natural', ttsRat
   const file = new File(Paths.cache, `jk-tts-${hash(`${zone}|${voice}|${ttsRate}|${speakText}`)}.mp3`);
   if (file.exists) return file.uri;
   const res = await fetch(url);
-  if (!res.ok) throw new Error(`TTS proxy ${res.status}`);
+  if (!isAudioResponse(res)) throw new Error(`TTS proxy invalid response (${res.status})`);
   const buf = new Uint8Array(await res.arrayBuffer());
   file.create();
   await file.write(buf);
@@ -174,7 +185,12 @@ export function speakGoogleKorean(
 
   p.then((uri) => {
     if (mine !== seq) return;
-    const started = playUri(uri, () => { if (mine === seq) onDone?.(); }, playRate);
+    const started = playUri(
+      uri,
+      () => { if (mine === seq) onDone?.(); },
+      playRate,
+      () => { if (mine === seq) onFail(); },
+    );
     if (!started) {
       onFail();
       return;

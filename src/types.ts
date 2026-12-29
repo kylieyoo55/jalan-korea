@@ -144,7 +144,11 @@ export type CbtDraftState = {
 };
 
 export type {
+  ChapterNodeData,
+  ChapterNodeIcon,
+  ChapterNodeItem,
   ChapterNodeSpec,
+  ChapterRewardChestData,
   ExerciseType,
   GrammarCard,
   NodeProgressEntry,

@@ -30,7 +30,6 @@ import { Block, CTA, Card, FullMascot, Mascot, Option, Progress, RoundIcon, Scre
 import { TabBar } from './Main';
 
 const PASS_XP = 30;
-const MIN_TILE = 84;
 const KDRAMA_SPEECH_RATE = 0.85;
 
 function SceneRow({ sc, indexInGroup }: { sc: DramaScene; indexInGroup: number }) {
@@ -92,13 +91,17 @@ export function KDramaScreen() {
   const { sub, isAdmin, plan } = useSubscription();
   const nav = useNav();
   const nl = s.nl;
-  const { width } = useScreenSize();
-  const cols = width >= 600 ? 3 : 2;
-  const tileW = cols === 3 ? '31.5%' : '48.5%';
   const passedCount = KDRAMA_SCENES.filter((x) => s.kdramaPassed.includes(x.id)).length;
   const next = KDRAMA_SCENES.find((x) => !s.kdramaPassed.includes(x.id)) ?? KDRAMA_SCENES[0];
   const nextIdxInGroup = scenesInGroup(next.group).findIndex((x) => x.id === next.id);
   const nextPlanOk = canAccessDramaScenario(sub, Math.max(0, nextIdxInGroup), isAdmin);
+  const groupRows = useMemo(() => {
+    const rows: (typeof KDRAMA_GROUPS)[number][][] = [];
+    for (let i = 0; i < KDRAMA_GROUPS.length; i += 2) {
+      rows.push(KDRAMA_GROUPS.slice(i, i + 2));
+    }
+    return rows;
+  }, []);
 
   return (
     <Screen>
@@ -134,33 +137,54 @@ export function KDramaScreen() {
           </View>
         </Tap>
 
-        {/* 10 K-Drama category tiles (10 episodes each = 100 scenes) */}
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between' }}>
-          {KDRAMA_GROUPS.map((g) => {
-            const list = scenesInGroup(g.id);
-            const done = list.filter((x) => s.kdramaPassed.includes(x.id)).length;
-            const full = done === list.length;
-            const isNow = next.group === g.id;
-            return (
-              <Tap key={g.id} onPress={() => nav.push({ name: 'kdramaGroup', group: g.id })} style={{ width: tileW, marginBottom: 10 }}>
-                <View style={[st.card, { minHeight: MIN_TILE, padding: 13, justifyContent: 'center', alignItems: 'center', borderWidth: 2, borderColor: isNow ? C.sky : 'transparent' }]}>
-                  <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center' }}>
-                    <Ionicons name={full ? 'checkmark-circle' : 'film'} size={17} color={full ? C.green : C.skyDark} style={{ marginRight: 6 }} />
-                    <Text numberOfLines={2} style={{ fontSize: 14.5, fontWeight: '800', color: C.text, textAlign: 'center', flexShrink: 1 }}>
-                      {g.name[nl]}
+        {/* 10 K-Drama category tiles (5 rows × 2 columns, equal size & full viewport height) */}
+        <View style={{ flex: 1, gap: 10 }}>
+          {groupRows.map((row, rowIdx) => (
+            <View key={rowIdx} style={{ flex: 1, flexDirection: 'row', gap: 10, minHeight: 116 }}>
+              {row.map((g) => {
+                const list = scenesInGroup(g.id);
+                const done = list.filter((x) => s.kdramaPassed.includes(x.id)).length;
+                const full = done === list.length;
+                const isNow = next.group === g.id;
+                return (
+                  <Pressable
+                    key={g.id}
+                    onPress={() => {
+                      playSfx('click', s.sound);
+                      nav.push({ name: 'kdramaGroup', group: g.id });
+                    }}
+                    style={({ pressed }) => [
+                      st.card,
+                      {
+                        flex: 1,
+                        paddingVertical: 14,
+                        paddingHorizontal: 14,
+                        justifyContent: 'center',
+                        alignItems: 'center',
+                        borderWidth: 2,
+                        borderColor: isNow ? C.sky : 'transparent',
+                        opacity: pressed ? 0.92 : 1,
+                      },
+                    ]}
+                  >
+                    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center' }}>
+                      <Ionicons name={full ? 'checkmark-circle' : 'film'} size={17} color={full ? C.green : C.skyDark} style={{ marginRight: 6 }} />
+                      <Text numberOfLines={2} style={{ fontSize: 14.5, fontWeight: '800', color: C.text, textAlign: 'center', flexShrink: 1 }}>
+                        {g.name[nl]}
+                      </Text>
+                    </View>
+                    <Text style={{ fontSize: 11.5, color: C.skyDark, marginTop: 3, fontWeight: '600' }}>{g.ko}</Text>
+                    <Text style={{ fontSize: 12, color: C.sub, marginTop: 2 }}>
+                      {done}/{KDRAMA_GROUP_SIZE} {nl === 'id' ? 'selesai' : 'passed'}
                     </Text>
-                  </View>
-                  <Text style={{ fontSize: 11.5, color: C.skyDark, marginTop: 3, fontWeight: '600' }}>{g.ko}</Text>
-                  <Text style={{ fontSize: 12, color: C.sub, marginTop: 2 }}>
-                    {done}/{KDRAMA_GROUP_SIZE} {nl === 'id' ? 'selesai' : 'passed'}
-                  </Text>
-                  <View style={{ width: '82%', height: 6, borderRadius: 3, backgroundColor: C.skySoft, marginTop: 6, overflow: 'hidden' }}>
-                    <View style={{ width: `${(done / list.length) * 100}%`, height: 6, backgroundColor: C.green }} />
-                  </View>
-                </View>
-              </Tap>
-            );
-          })}
+                    <View style={{ width: '82%', height: 6, borderRadius: 3, backgroundColor: C.skySoft, marginTop: 6, overflow: 'hidden' }}>
+                      <View style={{ width: `${(done / list.length) * 100}%`, height: 6, backgroundColor: C.green }} />
+                    </View>
+                  </Pressable>
+                );
+              })}
+            </View>
+          ))}
         </View>
       </ScrollView>
       <TabBar tab="kdrama" />
@@ -425,30 +449,51 @@ function KDramaMatchBoard({
   const { s } = useStore();
   const { height } = useScreenSize();
   const rightOrder = useMemo(() => shuffle(pairs.map((_, idx) => idx)), [pairs]);
-  const [sel, setSel] = useState<number | null>(null);
+  const [selLeft, setSelLeft] = useState<number | null>(null);
+  const [selRight, setSelRight] = useState<number | null>(null);
   const [matched, setMatched] = useState<number[]>([]);
   const [miss, setMiss] = useState(0);
-  const [bad, setBad] = useState<number | null>(null);
+  const [badPair, setBadPair] = useState<{ l: number; r: number } | null>(null);
 
   const rows = Math.max(1, pairs.length);
   const gap = 12;
   const cardH = Math.max(92, Math.min(126, Math.floor((height - 250 - (rows - 1) * gap) / rows)));
 
-  const pickRight = (idx: number) => {
-    const p = pairs[idx];
-    if (p?.audio) sayKorean(p.audio, { voice: p.voice, zone: 'natural', rate: KDRAMA_SPEECH_RATE });
-    if (sel === null) return;
-    if (sel === idx) {
+  const tryMatch = (lIdx: number, rIdx: number) => {
+    if (lIdx === rIdx) {
       playSfx('correct', s.sound);
-      const next = [...matched, idx];
+      const next = [...matched, lIdx];
       setMatched(next);
-      setSel(null);
+      setSelLeft(null);
+      setSelRight(null);
       if (next.length === pairs.length) onDone(miss <= 1);
     } else {
       playSfx('wrong', s.sound);
       setMiss((m) => m + 1);
-      setBad(idx);
-      setTimeout(() => setBad(null), 450);
+      setBadPair({ l: lIdx, r: rIdx });
+      setSelLeft(null);
+      setSelRight(null);
+      setTimeout(() => setBadPair(null), 450);
+    }
+  };
+
+  const pickLeft = (idx: number) => {
+    if (matched.includes(idx)) return;
+    if (selRight !== null) {
+      tryMatch(idx, selRight);
+    } else {
+      setSelLeft(selLeft === idx ? null : idx);
+    }
+  };
+
+  const pickRight = (idx: number) => {
+    if (matched.includes(idx)) return;
+    const p = pairs[idx];
+    if (p?.audio) sayKorean(p.audio, { voice: p.voice, zone: 'natural', rate: KDRAMA_SPEECH_RATE });
+    if (selLeft !== null) {
+      tryMatch(selLeft, idx);
+    } else {
+      setSelRight(selRight === idx ? null : idx);
     }
   };
 
@@ -466,17 +511,20 @@ function KDramaMatchBoard({
           const rightIdx = rightOrder[rowIdx];
           const rightPair = pairs[rightIdx];
           const leftDone = matched.includes(rowIdx);
-          const leftActive = sel === rowIdx;
+          const leftActive = selLeft === rowIdx;
+          const leftBad = badPair?.l === rowIdx;
           const rightDone = matched.includes(rightIdx);
+          const rightActive = selRight === rightIdx;
+          const rightBad = badPair?.r === rightIdx;
           return (
             <View key={rowIdx} style={{ height: cardH, flexDirection: 'row', gap }}>
               <Pressable
-                onPress={leftDone ? undefined : () => setSel(rowIdx)}
+                onPress={leftDone ? undefined : () => pickLeft(rowIdx)}
                 style={({ pressed }) => ({
                   flex: 1, height: cardH, borderRadius: 18, paddingHorizontal: 12, paddingVertical: 8,
                   alignItems: 'center', justifyContent: 'center', overflow: 'hidden',
-                  backgroundColor: leftDone ? C.greenBg : leftActive ? C.skySoft : '#fff',
-                  borderWidth: 2, borderColor: leftDone ? C.greenLine : leftActive ? C.skyDark : C.line,
+                  backgroundColor: leftDone ? C.greenBg : leftBad ? '#FFF1F2' : leftActive ? C.skySoft : '#fff',
+                  borderWidth: 2, borderColor: leftDone ? C.greenLine : leftBad ? C.heart : leftActive ? C.skyDark : C.line,
                   opacity: leftDone ? 0.55 : pressed ? 0.92 : 1, ...shadow,
                 })}
               >
@@ -489,8 +537,8 @@ function KDramaMatchBoard({
                 style={({ pressed }) => ({
                   flex: 1, height: cardH, borderRadius: 18, paddingHorizontal: 12, paddingVertical: 8,
                   alignItems: 'center', justifyContent: 'center', overflow: 'hidden',
-                  backgroundColor: rightDone ? C.greenBg : bad === rightIdx ? '#FFF1F2' : '#fff',
-                  borderWidth: 2, borderColor: rightDone ? C.greenLine : bad === rightIdx ? C.heart : C.line,
+                  backgroundColor: rightDone ? C.greenBg : rightBad ? '#FFF1F2' : rightActive ? C.skySoft : '#fff',
+                  borderWidth: 2, borderColor: rightDone ? C.greenLine : rightBad ? C.heart : rightActive ? C.skyDark : C.line,
                   opacity: rightDone ? 0.55 : pressed ? 0.92 : 1, ...shadow,
                 })}
               >

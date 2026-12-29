@@ -29,12 +29,12 @@ import type {
   VocabChoicePayload,
 } from '../types/quizEngine';
 
-/** Standard 6-Node Chapter Structure (Ch. 3..150) + Final Reward Chest. */
+/** Standard 6-Node Chapter Structure (Ch. 1..150) + Final Lucky Pouch Reward. */
 export const CHAPTER_NODES: ChapterNodeSpec[] = [
   {
     index: 0,
     type: 'learn_a',
-    icon: 'school',
+    icon: 'book_sparkle',
     sessions: 2,
     title: { id: 'Belajar A', en: 'Learn A' },
     sub: { id: 'Kartu Tata Bahasa · Grup A', en: 'Grammar Card · Group A' },
@@ -43,7 +43,7 @@ export const CHAPTER_NODES: ChapterNodeSpec[] = [
   {
     index: 1,
     type: 'practice_a',
-    icon: 'barbell',
+    icon: 'puzzle',
     sessions: 2,
     title: { id: 'Latihan A', en: 'Practice A' },
     sub: { id: 'Dengar & Meme · Grup A', en: 'Listen & Meme · Group A' },
@@ -51,7 +51,7 @@ export const CHAPTER_NODES: ChapterNodeSpec[] = [
   {
     index: 2,
     type: 'learn_b',
-    icon: 'school',
+    icon: 'speech',
     sessions: 2,
     title: { id: 'Belajar B', en: 'Learn B' },
     sub: { id: 'Kartu Tata Bahasa · Grup B', en: 'Grammar Card · Group B' },
@@ -60,7 +60,7 @@ export const CHAPTER_NODES: ChapterNodeSpec[] = [
   {
     index: 3,
     type: 'practice_b',
-    icon: 'barbell',
+    icon: 'zap',
     sessions: 2,
     title: { id: 'Latihan B', en: 'Practice B' },
     sub: { id: 'Tantangan & 5 Pasang', en: 'Challenge & 5-Pair Match' },
@@ -68,7 +68,7 @@ export const CHAPTER_NODES: ChapterNodeSpec[] = [
   {
     index: 4,
     type: 'review',
-    icon: 'shuffle',
+    icon: 'compass',
     sessions: 2,
     title: { id: 'Ulasan Campur', en: 'Mix Review' },
     sub: { id: 'Bab Ini + 20% Bab Lalu', en: 'Chapter + 20% Prior Ch.' },
@@ -76,7 +76,7 @@ export const CHAPTER_NODES: ChapterNodeSpec[] = [
   {
     index: 5,
     type: 'story',
-    icon: 'film',
+    icon: 'clapperboard',
     sessions: 1,
     title: { id: 'K-Drama & Cerita', en: 'K-Drama Story' },
     sub: { id: 'Dialog Nyata & Penutup', en: 'Real-Life Dialogue Finale' },

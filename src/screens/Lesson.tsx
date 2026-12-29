@@ -74,29 +74,50 @@ function MatchPairs({ words, nl, onComplete, hideRom = false }: { words: Word[];
   const { height } = useScreenSize();
   const pairs = useMemo(() => words.slice(0, 4), [words]);
   const rightOrder = useMemo(() => shuffle(pairs.map((_, i) => i)), [pairs]);
-  const [sel, setSel] = useState<number | null>(null);
+  const [selLeft, setSelLeft] = useState<number | null>(null);
+  const [selRight, setSelRight] = useState<number | null>(null);
   const [matched, setMatched] = useState<number[]>([]);
   const [miss, setMiss] = useState(0);
-  const [bad, setBad] = useState<number | null>(null);
+  const [badPair, setBadPair] = useState<{ l: number; r: number } | null>(null);
 
   const rows = Math.max(1, pairs.length);
   const gap = 12;
   const cardH = Math.max(106, Math.floor((height - 205 - (rows - 1) * gap) / rows));
 
-  const pickRight = (i: number) => {
-    sayKorean(pairs[i].ko);
-    if (sel === null) return;
-    if (sel === i) {
+  const tryMatch = (lIdx: number, rIdx: number) => {
+    if (lIdx === rIdx) {
       playSfx('correct', s.sound);
-      const next = [...matched, i];
+      const next = [...matched, lIdx];
       setMatched(next);
-      setSel(null);
+      setSelLeft(null);
+      setSelRight(null);
       if (next.length === pairs.length) onComplete(miss <= 1);
     } else {
       playSfx('wrong', s.sound);
       setMiss((m) => m + 1);
-      setBad(i);
-      setTimeout(() => setBad(null), 450);
+      setBadPair({ l: lIdx, r: rIdx });
+      setSelLeft(null);
+      setSelRight(null);
+      setTimeout(() => setBadPair(null), 450);
+    }
+  };
+
+  const pickLeft = (idx: number) => {
+    if (matched.includes(idx)) return;
+    if (selRight !== null) {
+      tryMatch(idx, selRight);
+    } else {
+      setSelLeft(selLeft === idx ? null : idx);
+    }
+  };
+
+  const pickRight = (idx: number) => {
+    if (matched.includes(idx)) return;
+    sayKorean(pairs[idx].ko);
+    if (selLeft !== null) {
+      tryMatch(selLeft, idx);
+    } else {
+      setSelRight(selRight === idx ? null : idx);
     }
   };
 
@@ -110,17 +131,20 @@ function MatchPairs({ words, nl, onComplete, hideRom = false }: { words: Word[];
           const rightIdx = rightOrder[rowIdx];
           const wRight = pairs[rightIdx];
           const leftDone = matched.includes(rowIdx);
-          const leftActive = sel === rowIdx;
+          const leftActive = selLeft === rowIdx;
+          const leftBad = badPair?.l === rowIdx;
           const rightDone = matched.includes(rightIdx);
+          const rightActive = selRight === rightIdx;
+          const rightBad = badPair?.r === rightIdx;
           return (
             <View key={wLeft.id} style={{ height: cardH, flexDirection: 'row', gap }}>
               <Pressable
-                onPress={leftDone ? undefined : () => setSel(rowIdx)}
+                onPress={leftDone ? undefined : () => pickLeft(rowIdx)}
                 style={({ pressed }) => ({
                   flex: 1, height: cardH, borderRadius: 18, paddingHorizontal: 12, paddingVertical: 8,
                   alignItems: 'center', justifyContent: 'center', overflow: 'hidden',
-                  backgroundColor: leftDone ? C.greenBg : leftActive ? C.skySoft : '#fff',
-                  borderWidth: 2, borderColor: leftDone ? C.greenLine : leftActive ? C.skyDark : C.line,
+                  backgroundColor: leftDone ? C.greenBg : leftBad ? '#FFF1F2' : leftActive ? C.skySoft : '#fff',
+                  borderWidth: 2, borderColor: leftDone ? C.greenLine : leftBad ? C.heart : leftActive ? C.skyDark : C.line,
                   opacity: leftDone ? 0.55 : pressed ? 0.92 : 1, ...shadow,
                 })}
               >
@@ -133,8 +157,8 @@ function MatchPairs({ words, nl, onComplete, hideRom = false }: { words: Word[];
                 style={({ pressed }) => ({
                   flex: 1, height: cardH, borderRadius: 18, paddingHorizontal: 12, paddingVertical: 8,
                   alignItems: 'center', justifyContent: 'center', overflow: 'hidden',
-                  backgroundColor: rightDone ? C.greenBg : bad === rightIdx ? '#FFF1F2' : '#fff',
-                  borderWidth: 2, borderColor: rightDone ? C.greenLine : bad === rightIdx ? C.heart : C.line,
+                  backgroundColor: rightDone ? C.greenBg : rightBad ? '#FFF1F2' : rightActive ? C.skySoft : '#fff',
+                  borderWidth: 2, borderColor: rightDone ? C.greenLine : rightBad ? C.heart : rightActive ? C.skyDark : C.line,
                   opacity: rightDone ? 0.55 : pressed ? 0.92 : 1, ...shadow,
                 })}
               >

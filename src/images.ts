@@ -22,18 +22,6 @@ export const IMG = {
   meme_asking_friend: { src: require('../assets/img/meme_asking_friend.jpg'), ar: 1.3333 },
   meme_talking_chat: { src: require('../assets/img/meme_talking_chat.jpg'), ar: 1.3333 },
 
-  // Custom 6 pastel blossom macaron roadmap nodes (5 learning steps + 1 golden crown exam node)
-  road_mac_1: { src: require('../assets/img/road_mac_1.png'), ar: 1.1818 },
-  road_mac_2: { src: require('../assets/img/road_mac_2.png'), ar: 1.1765 },
-  road_mac_3: { src: require('../assets/img/road_mac_3.png'), ar: 1.1765 },
-  road_mac_4: { src: require('../assets/img/road_mac_4.png'), ar: 1.2121 },
-  road_mac_5: { src: require('../assets/img/road_mac_5.png'), ar: 1.1607 },
-  road_mac_6: { src: require('../assets/img/road_mac_6.png'), ar: 1.1931 },
-
-  // Sky-blue glossy nodes (secondary accent icons)
-  sky_mac_lesson: { src: require('../assets/img/sky_mac_lesson.png'), ar: 1.1967 },
-  sky_mac_test: { src: require('../assets/img/sky_mac_test.png'), ar: 0.9177 },
-
   // Momoring Chinese Panda faces (used alongside Tiger face in chapter dialogues)
   panda_study: { src: require('../assets/img/study_zh.png'), ar: 1.1973 },
   panda_listen: { src: require('../assets/img/listen_zh.webp'), ar: 1.1038 },

@@ -1,6 +1,6 @@
 // Learning Density Upgrade & Zero-Duplication Quiz Engine TypeScript schema.
 import type { ImgKey } from '../images';
-import type { G } from '../types';
+import type { G, Track } from '../types';
 
 export type ExerciseType =
   | 'translation_blank'
@@ -19,10 +19,18 @@ export type NodeType =
   | 'review'
   | 'story';
 
+export type ChapterNodeIcon =
+  | 'book_sparkle'
+  | 'puzzle'
+  | 'speech'
+  | 'zap'
+  | 'compass'
+  | 'clapperboard';
+
 export interface ChapterNodeSpec {
   index: number; // 0..5
   type: NodeType;
-  icon: 'school' | 'barbell' | 'shuffle' | 'film';
+  icon: ChapterNodeIcon;
   sessions: number; // 2 for learn/practice/review, 1 for story
   title: G;
   sub: G;
@@ -32,6 +40,39 @@ export interface ChapterNodeSpec {
 export interface NodeProgressEntry {
   completedSessions: number;
   usedSignatures: string[];
+}
+
+export interface ChapterNodeItem {
+  index: number; // 0..5
+  id: string;
+  icon: ChapterNodeIcon;
+  title: string;
+  subtitle: string;
+  completedSessions: number;
+  totalSessions: number;
+  progress: number; // 0..1
+  isDone: boolean;
+  isCurrent: boolean;
+  isLocked: boolean;
+}
+
+export interface ChapterRewardChestData {
+  bonusXp: number;
+  isUnlocked: boolean;
+  isClaimed: boolean;
+  isReady: boolean;
+}
+
+export interface ChapterNodeData {
+  track: Track;
+  chapterNum: number;
+  chapterKey: string;
+  nodes: ChapterNodeItem[];
+  rewardChest: ChapterRewardChestData;
+  completedSessions: number;
+  totalSessions: number;
+  activeStopIndex: number; // 0..5 for active node, 6 when all 6 nodes done (chest stop)
+  nextNodeTitle: string;
 }
 
 export interface GrammarCard {
