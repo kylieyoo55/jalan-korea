@@ -395,11 +395,11 @@ function buildMemeSentence(s: SentenceItem, nl: NL): QuizQuestion {
   };
 }
 
-/** Orders meme candidates by semantic match strength descending (randomized within equal score tiers). */
+/** Orders meme candidates by semantic match strength descending and drops unmatched neutral sentences (score < 3). */
 function buildPrioritizedMemeBag(sentences: SentenceItem[], nl: NL): QuizQuestion[] {
-  const shuffled = shuffle(sentences);
-  shuffled.sort((a, b) => (b.memeMatchScore ?? 1) - (a.memeMatchScore ?? 1));
-  return shuffled.map((s) => buildMemeSentence(s, nl));
+  const matched = shuffle(sentences).filter((s) => (s.memeMatchScore ?? 1) >= 3);
+  matched.sort((a, b) => (b.memeMatchScore ?? 1) - (a.memeMatchScore ?? 1));
+  return matched.map((s) => buildMemeSentence(s, nl));
 }
 
 /* ---------- No-Adjacent-Same-Type Ordering (Shuffle Bag Scheduler) ---------- */

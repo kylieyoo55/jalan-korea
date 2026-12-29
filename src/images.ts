@@ -21,6 +21,13 @@ export const IMG = {
   meme_puppy_happy: { src: require('../assets/img/meme_puppy_happy.jpg'), ar: 1.3333 },
   meme_asking_friend: { src: require('../assets/img/meme_asking_friend.jpg'), ar: 1.3333 },
   meme_talking_chat: { src: require('../assets/img/meme_talking_chat.jpg'), ar: 1.3333 },
+  meme_shopping_store: { src: require('../assets/img/meme_shopping_store.jpg'), ar: 1.3333 },
+  meme_hospital_doctor: { src: require('../assets/img/meme_hospital_doctor.jpg'), ar: 1.3333 },
+  meme_weather_rain: { src: require('../assets/img/meme_weather_rain.jpg'), ar: 1.3333 },
+  meme_study_school: { src: require('../assets/img/meme_study_school.jpg'), ar: 1.3333 },
+  meme_work_factory: { src: require('../assets/img/meme_work_factory.jpg'), ar: 1.3333 },
+  meme_hobby_media: { src: require('../assets/img/meme_hobby_media.jpg'), ar: 1.3333 },
+  meme_phone_time: { src: require('../assets/img/meme_phone_time.jpg'), ar: 1.3333 },
 
   // Momoring Chinese Panda faces (used alongside Tiger face in chapter dialogues)
   panda_study: { src: require('../assets/img/study_zh.png'), ar: 1.1973 },
