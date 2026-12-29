@@ -1,4 +1,4 @@
-// Single unified 6-Node + Circular Progress Ring + Final Lucky Pouch (복주머니) roadmap component.
+// Single unified 6-Node + Segmented Circular Progress Ring + Final Lucky Pouch (복주머니) roadmap component.
 // Used identically for ALL chapters (basic Hangul Ch. 1–2 through Ch. 150) — zero chapter-type branching.
 import { Ionicons } from '@expo/vector-icons';
 import React, { useEffect, useState } from 'react';
@@ -22,11 +22,24 @@ const NODE_PALETTE: { bg: string; ring: string; border: string; iconColor: strin
   { bg: '#FFF0F5', ring: '#EC6A91', border: '#FBC5D6', iconColor: '#D64572' }, // 6. 슬레이트 클래퍼보드 (실전 대화)
 ];
 
+/** Converts polar angle (degrees, 0 = right, -90 = top) to Cartesian SVG coordinates. */
+function polarToCartesian(cx: number, cy: number, r: number, angleDeg: number) {
+  const rad = (angleDeg * Math.PI) / 180;
+  return { x: cx + r * Math.cos(rad), y: cy + r * Math.sin(rad) };
+}
+
+/** Builds an SVG arc path string from `startDeg` clockwise to `endDeg`. */
+function describeArc(cx: number, cy: number, r: number, startDeg: number, endDeg: number): string {
+  const start = polarToCartesian(cx, cy, r, endDeg);
+  const end = polarToCartesian(cx, cy, r, startDeg);
+  const largeArc = endDeg - startDeg <= 180 ? '0' : '1';
+  return `M ${start.x} ${start.y} A ${r} ${r} 0 ${largeArc} 0 ${end.x} ${end.y}`;
+}
+
 /** Original Jalan Korea vector icons for the 6 unified roadmap nodes (24x24 viewBox). */
 function JalanNodeIcon({ icon, size = 36, color }: { icon: ChapterNodeIcon; size?: number; color: string }) {
   switch (icon) {
     case 'book_sparkle':
-      // 반짝이는 책 (Open Book + Sparkle)
       return (
         <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
           <Path
@@ -42,7 +55,6 @@ function JalanNodeIcon({ icon, size = 36, color }: { icon: ChapterNodeIcon; size
           <Line x1={5.5} y1={13.5} x2={8.8} y2={13.5} stroke={color} strokeWidth={1.5} strokeLinecap="round" />
           <Line x1={14.6} y1={10.5} x2={18.5} y2={10.5} stroke={color} strokeWidth={1.5} strokeLinecap="round" />
           <Line x1={15.2} y1={13.5} x2={18.5} y2={13.5} stroke={color} strokeWidth={1.5} strokeLinecap="round" />
-          {/* 4-point sparkle star above right page */}
           <Path
             d="M17.2 1.2L17.95 3.15L19.9 3.9L17.95 4.65L17.2 6.6L16.45 4.65L14.5 3.9L16.45 3.15L17.2 1.2Z"
             fill={color}
@@ -52,7 +64,6 @@ function JalanNodeIcon({ icon, size = 36, color }: { icon: ChapterNodeIcon; size
       );
 
     case 'puzzle':
-      // 퍼즐 조각 (Puzzle Piece)
       return (
         <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
           <Path
@@ -67,7 +78,6 @@ function JalanNodeIcon({ icon, size = 36, color }: { icon: ChapterNodeIcon; size
       );
 
     case 'speech':
-      // 말풍선 (MessageCircle with 3 dots)
       return (
         <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
           <Path
@@ -85,7 +95,6 @@ function JalanNodeIcon({ icon, size = 36, color }: { icon: ChapterNodeIcon; size
       );
 
     case 'zap':
-      // 번개 (Lightning Bolt — Speed Drill)
       return (
         <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
           <Path
@@ -100,7 +109,6 @@ function JalanNodeIcon({ icon, size = 36, color }: { icon: ChapterNodeIcon; size
       );
 
     case 'compass':
-      // 나침반 (Compass — '길(Jalan)' theme review)
       return (
         <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
           <Circle cx={12} cy={12} r={9} stroke={color} strokeWidth={1.9} fill={color} fillOpacity={0.12} />
@@ -115,10 +123,8 @@ function JalanNodeIcon({ icon, size = 36, color }: { icon: ChapterNodeIcon; size
       );
 
     case 'clapperboard':
-      // 슬레이트(클래퍼보드) (K-Drama Clapperboard)
       return (
         <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
-          {/* Lower slate body */}
           <Rect
             x={3.2}
             y={9.5}
@@ -130,7 +136,6 @@ function JalanNodeIcon({ icon, size = 36, color }: { icon: ChapterNodeIcon; size
             fill={color}
             fillOpacity={0.15}
           />
-          {/* Hinged upper clapper bar */}
           <Path
             d="M3.2 9.5L4.1 5.6C4.3 4.75 5.15 4.2 6 4.4L19.9 7.45C20.75 7.65 21.3 8.5 21.1 9.35L20.8 10.5H3.2V9.5Z"
             stroke={color}
@@ -139,11 +144,9 @@ function JalanNodeIcon({ icon, size = 36, color }: { icon: ChapterNodeIcon; size
             fill={color}
             fillOpacity={0.22}
           />
-          {/* Classic diagonal slate stripes */}
           <Line x1={7.8} y1={4.9} x2={6.8} y2={9.8} stroke={color} strokeWidth={1.8} strokeLinecap="round" />
           <Line x1={12.3} y1={5.9} x2={11.3} y2={10.1} stroke={color} strokeWidth={1.8} strokeLinecap="round" />
           <Line x1={16.8} y1={6.9} x2={15.8} y2={10.2} stroke={color} strokeWidth={1.8} strokeLinecap="round" />
-          {/* Play / scene detail lines */}
           <Line x1={6.8} y1={13.4} x2={17.2} y2={13.4} stroke={color} strokeWidth={1.6} strokeLinecap="round" />
           <Line x1={6.8} y1={16.8} x2={12.8} y2={16.8} stroke={color} strokeWidth={1.6} strokeLinecap="round" />
         </Svg>
@@ -166,7 +169,6 @@ function BokjumeoniIcon({
 
   return (
     <Svg width={size} height={size} viewBox="0 0 48 48" fill="none">
-      {/* Ruffled top silk collar (주머니 입구) */}
       <Path
         d="M16 14C14.5 10.5 16.5 7 19.5 8.5C21 5.5 27 5.5 28.5 8.5C31.5 7 33.5 10.5 32 14L29 17.5H19L16 14Z"
         fill={neckFill}
@@ -174,11 +176,8 @@ function BokjumeoniIcon({
         strokeWidth={2}
         strokeLinejoin="round"
       />
-      {/* Pleat lines on neck */}
       <Line x1={21.5} y1={9.5} x2={22.2} y2={16.5} stroke={pouchShade} strokeWidth={1.4} strokeLinecap="round" opacity={0.6} />
       <Line x1={26.5} y1={9.5} x2={25.8} y2={16.5} stroke={pouchShade} strokeWidth={1.4} strokeLinecap="round" opacity={0.6} />
-
-      {/* Plump rounded silk pouch body */}
       <Path
         d="M19 17.5H29C35.8 20.8 40.5 27.2 39.2 34.4C38.1 40.3 31.8 43.2 24 43.2C16.2 43.2 9.9 40.3 8.8 34.4C7.5 27.2 12.2 20.8 19 17.5Z"
         fill={pouchMain}
@@ -186,7 +185,6 @@ function BokjumeoniIcon({
         strokeWidth={2.2}
         strokeLinejoin="round"
       />
-      {/* Soft curved silk highlight */}
       <Path
         d="M13.5 31C13 26.8 15.6 22.8 19.3 20.6"
         stroke="#FFFFFF"
@@ -194,8 +192,6 @@ function BokjumeoniIcon({
         strokeLinecap="round"
         opacity={0.38}
       />
-
-      {/* Gold silk drawstring + bow loops */}
       <Path
         d="M18.2 17.6C14 14.8 11.2 17.4 13.6 19.6C15.2 21 17.5 19.6 19.6 18.2"
         stroke={cord}
@@ -211,24 +207,12 @@ function BokjumeoniIcon({
         fill="none"
       />
       <Rect x={17.5} y={16.2} width={13} height={3.6} rx={1.8} fill={cord} stroke={pouchShade} strokeWidth={1.1} />
-
-      {/* Hanging silk tassels */}
       <Line x1={21.5} y1={19.8} x2={19.4} y2={25.2} stroke={cord} strokeWidth={2.1} strokeLinecap="round" />
       <Line x1={26.5} y1={19.8} x2={28.6} y2={25.2} stroke={cord} strokeWidth={2.1} strokeLinecap="round" />
       <Circle cx={19.1} cy={26} r={1.8} fill={cord} />
       <Circle cx={28.9} cy={26} r={1.8} fill={cord} />
-
-      {/* Center gold diamond emblem (전통 길상 문양) */}
-      <Polygon
-        points="24,25.5 30.2,32 24,38.5 17.8,32"
-        fill={cord}
-        opacity={0.95}
-      />
-      <Polygon
-        points="24,28 27.6,32 24,36 20.4,32"
-        fill={pouchMain}
-        opacity={0.32}
-      />
+      <Polygon points="24,25.5 30.2,32 24,38.5 17.8,32" fill={cord} opacity={0.95} />
+      <Polygon points="24,28 27.6,32 24,36 20.4,32" fill={pouchMain} opacity={0.32} />
       <Circle cx={24} cy={32} r={1.8} fill="#FFFBEB" opacity={0.92} />
     </Svg>
   );
@@ -275,68 +259,96 @@ function NodePulse({ on, children }: { on: boolean; children: React.ReactNode })
   );
 }
 
-function CircularProgressRing({
+/** Segmented Circular Progress Ring (분할형 원형 진행 바). */
+function SegmentedProgressRing({
   size,
   strokeWidth,
-  progress,
+  completedSegments,
+  totalSegments,
   color,
   trackColor = '#DCECF8',
   children,
 }: {
   size: number;
   strokeWidth: number;
-  progress: number;
+  completedSegments: number;
+  totalSegments: number;
   color: string;
   trackColor?: string;
   children: React.ReactNode;
 }) {
-  const clamped = Math.max(0, Math.min(1, progress));
+  const total = Math.max(1, totalSegments);
+  const done = Math.max(0, Math.min(total, completedSegments));
   const r = (size - strokeWidth) / 2;
   const cx = size / 2;
   const cy = size / 2;
-  const circ = 2 * Math.PI * r;
-  const dashOffset = circ * (1 - clamped);
+  const gapDeg = total > 1 ? 14 : 0;
+  const spanDeg = (360 - gapDeg * total) / total;
 
   return (
     <View style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }}>
       <Svg width={size} height={size} style={{ position: 'absolute', left: 0, top: 0 }}>
-        <Circle
-          cx={cx}
-          cy={cy}
-          r={r}
-          stroke={trackColor}
-          strokeWidth={strokeWidth}
-          fill="none"
-        />
-        {clamped > 0 ? (
-          <Circle
-            cx={cx}
-            cy={cy}
-            r={r}
-            stroke={color}
-            strokeWidth={strokeWidth}
-            strokeLinecap="round"
-            strokeDasharray={`${circ} ${circ}`}
-            strokeDashoffset={dashOffset}
-            fill="none"
-            rotation={-90}
-            origin={`${cx}, ${cy}`}
-          />
-        ) : null}
+        {total === 1 ? (
+          <>
+            <Circle
+              cx={cx}
+              cy={cy}
+              r={r}
+              stroke={trackColor}
+              strokeWidth={strokeWidth}
+              fill="none"
+            />
+            {done >= 1 ? (
+              <Circle
+                cx={cx}
+                cy={cy}
+                r={r}
+                stroke={color}
+                strokeWidth={strokeWidth}
+                fill="none"
+              />
+            ) : null}
+          </>
+        ) : (
+          Array.from({ length: total }, (_, idx) => {
+            const startDeg = -90 + idx * (spanDeg + gapDeg) + gapDeg / 2;
+            const endDeg = startDeg + spanDeg;
+            const lit = idx < done;
+            return (
+              <Path
+                key={idx}
+                d={describeArc(cx, cy, r, startDeg, endDeg)}
+                stroke={lit ? color : trackColor}
+                strokeWidth={strokeWidth}
+                strokeLinecap="round"
+                fill="none"
+              />
+            );
+          })
+        )}
       </Svg>
       {children}
     </View>
   );
 }
 
-export type ChapterNodeMapProps = {
+export type UnifiedNodeMapProps = {
   data: ChapterNodeData;
   nl: NL;
+  isAdmin?: boolean;
   onOpenStep: (stepIdx: number) => void;
+  onLockedStep?: (stepIdx: number) => void;
   onClaimChest: () => void;
 };
 
-export function ChapterNodeMap({ data, nl, onOpenStep, onClaimChest }: ChapterNodeMapProps) {
+export function UnifiedNodeMap({
+  data,
+  nl,
+  isAdmin = false,
+  onOpenStep,
+  onLockedStep,
+  onClaimChest,
+}: UnifiedNodeMapProps) {
   const { width: winW } = useLayoutMode();
   const [measuredW, setMeasuredW] = useState(0);
   const w = measuredW || Math.max(320, winW - 24);
@@ -364,6 +376,33 @@ export function ChapterNodeMap({ data, nl, onOpenStep, onClaimChest }: ChapterNo
       }}
       style={{ marginTop: 14, marginHorizontal: 12, height: H }}
     >
+      {/* Optional ADMIN MODE indicator pill */}
+      {isAdmin ? (
+        <View
+          style={{
+            position: 'absolute',
+            top: 0,
+            alignSelf: 'center',
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 5,
+            backgroundColor: '#FEF3C7',
+            borderWidth: 1.5,
+            borderColor: '#F59E0B',
+            borderRadius: 999,
+            paddingHorizontal: 12,
+            paddingVertical: 4,
+            zIndex: 5,
+            ...shadow,
+          }}
+        >
+          <Ionicons name="shield-checkmark" size={14} color="#B45309" />
+          <Text style={{ fontSize: 11, fontWeight: '900', color: '#B45309', letterSpacing: 0.4 }}>
+            ADMIN MODE · ALL UNLOCKED
+          </Text>
+        </View>
+      ) : null}
+
       {/* Subtle floating white clouds matching pastel sky-blue theme */}
       <Ionicons name="cloud" size={64} color="rgba(255,255,255,0.85)" style={{ position: 'absolute', left: -6, top: 220 }} />
       <Ionicons name="cloud" size={76} color="rgba(255,255,255,0.82)" style={{ position: 'absolute', right: -10, top: 400 }} />
@@ -392,22 +431,24 @@ export function ChapterNodeMap({ data, nl, onOpenStep, onClaimChest }: ChapterNo
       {w > 0
         ? data.nodes.map((node, i) => {
             const palette = NODE_PALETTE[i] ?? NODE_PALETTE[0];
-            const iconColor = node.isDone ? C.green : node.isLocked ? C.muted : palette.iconColor;
+            const locked = !isAdmin && node.isLocked;
+            const iconColor = node.isDone ? C.green : locked ? C.muted : palette.iconColor;
 
             return (
               <Tap
                 key={node.id}
-                onPress={node.isLocked ? undefined : () => onOpenStep(node.index)}
+                onPress={locked ? () => onLockedStep?.(node.index) : () => onOpenStep(node.index)}
                 style={{ position: 'absolute', top: pts[i].y - 58, left: pts[i].x - 94, width: 188, alignItems: 'center' }}
               >
                 <NodePulse on={node.isCurrent}>
-                  <View style={{ opacity: node.isLocked ? 0.52 : 1, alignItems: 'center', justifyContent: 'center' }}>
-                    <CircularProgressRing
+                  <View style={{ opacity: locked ? 0.56 : 1, alignItems: 'center', justifyContent: 'center' }}>
+                    <SegmentedProgressRing
                       size={104}
                       strokeWidth={7}
-                      progress={node.isDone ? 1 : node.progress}
+                      completedSegments={node.isDone ? node.totalSessions : node.completedSessions}
+                      totalSegments={node.totalSessions}
                       color={node.isDone ? C.green : palette.ring}
-                      trackColor={node.isLocked ? '#E6EFF7' : '#D9ECFB'}
+                      trackColor={locked ? '#E6EFF7' : '#D9ECFB'}
                     >
                       <View
                         style={{
@@ -424,9 +465,9 @@ export function ChapterNodeMap({ data, nl, onOpenStep, onClaimChest }: ChapterNo
                       >
                         <JalanNodeIcon icon={node.icon} size={38} color={iconColor} />
                       </View>
-                    </CircularProgressRing>
+                    </SegmentedProgressRing>
 
-                    {/* Status badge: checkmark / lock / session fraction pill */}
+                    {/* Status badge: checkmark / lock (hidden for admin) / session fraction pill */}
                     {node.isDone ? (
                       <View
                         style={{
@@ -440,7 +481,7 @@ export function ChapterNodeMap({ data, nl, onOpenStep, onClaimChest }: ChapterNo
                       >
                         <Ionicons name="checkmark-circle" size={26} color={C.green} />
                       </View>
-                    ) : node.isLocked ? (
+                    ) : locked ? (
                       <View
                         style={{
                           position: 'absolute',
@@ -491,7 +532,7 @@ export function ChapterNodeMap({ data, nl, onOpenStep, onClaimChest }: ChapterNo
                   style={{
                     fontSize: 13.5,
                     fontWeight: node.isCurrent || i === 5 ? '800' : '700',
-                    color: node.isCurrent ? C.skyDark : node.isLocked ? C.muted : C.text,
+                    color: node.isCurrent ? C.skyDark : locked ? C.muted : C.text,
                     textAlign: 'center',
                     marginTop: 6,
                   }}
@@ -509,7 +550,7 @@ export function ChapterNodeMap({ data, nl, onOpenStep, onClaimChest }: ChapterNo
       {/* Final Chapter Korean Lucky Pouch Reward (복주머니, Stop 7) — unified for every chapter */}
       {w > 0 ? (
         <Tap
-          onPress={rewardChest.isUnlocked ? onClaimChest : undefined}
+          onPress={rewardChest.isUnlocked ? onClaimChest : () => onLockedStep?.(6)}
           style={{ position: 'absolute', top: pts[6].y - 54, left: pts[6].x - 98, width: 196, alignItems: 'center' }}
         >
           <NodePulse on={rewardChest.isReady}>

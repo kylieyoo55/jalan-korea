@@ -8,7 +8,7 @@
 // - Combo Badge (`Combo x2!`), Exit Confirmation Modal (`Oh no! Don't go!` with teary 3D tiger), Alternating M/F Cached Audio
 import { Ionicons } from '@expo/vector-icons';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Image, Modal, Pressable, ScrollView, Text, View } from 'react-native';
+import { Animated, Image, Modal, Platform, Pressable, ScrollView, Text, View } from 'react-native';
 import { SpeakerAvatar } from '../components/SpeakerAvatar';
 import { getChapter } from '../data/courses';
 import { prefetchKoreanAudio } from '../googleTts';
@@ -900,6 +900,18 @@ function FivePairMatchExercise({
   const [matched, setMatched] = useState<number[]>([]);
   const [miss, setMiss] = useState(0);
   const [badPair, setBadPair] = useState<{ l: number; r: number } | null>(null);
+  const shakeX = useRef(new Animated.Value(0)).current;
+
+  const triggerShake = () => {
+    shakeX.setValue(0);
+    Animated.sequence([
+      Animated.timing(shakeX, { toValue: -7, duration: 60, useNativeDriver: Platform.OS !== 'web' }),
+      Animated.timing(shakeX, { toValue: 7, duration: 75, useNativeDriver: Platform.OS !== 'web' }),
+      Animated.timing(shakeX, { toValue: -5, duration: 75, useNativeDriver: Platform.OS !== 'web' }),
+      Animated.timing(shakeX, { toValue: 5, duration: 75, useNativeDriver: Platform.OS !== 'web' }),
+      Animated.timing(shakeX, { toValue: 0, duration: 65, useNativeDriver: Platform.OS !== 'web' }),
+    ]).start();
+  };
 
   const tryMatch = (lIdx: number, rIdx: number) => {
     if (lIdx === rIdx) {
@@ -917,7 +929,8 @@ function FivePairMatchExercise({
       setBadPair({ l: lIdx, r: rIdx });
       setSelLeft(null);
       setSelRight(null);
-      setTimeout(() => setBadPair(null), 460);
+      triggerShake();
+      setTimeout(() => setBadPair(null), 450);
     }
   };
 
@@ -963,77 +976,81 @@ function FivePairMatchExercise({
           return (
             <View key={leftItem.id} style={{ flexDirection: 'row', gap: 10 }}>
               {/* Left: Korean + Romanization */}
-              <Pressable
-                onPress={() => tapLeft(rowIdx)}
-                style={({ pressed }) => ({
-                  flex: 1,
-                  minHeight: 70,
-                  borderRadius: 16,
-                  paddingHorizontal: 10,
-                  paddingVertical: 10,
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  backgroundColor: leftDone
-                    ? C.greenBg
-                    : leftBad
-                      ? '#FFF1F2'
-                      : leftSel
-                        ? C.skySoft
-                        : '#FFFFFF',
-                  borderWidth: 2,
-                  borderColor: leftDone
-                    ? C.greenLine
-                    : leftBad
-                      ? C.heart
-                      : leftSel
-                        ? C.skyDark
-                        : C.line,
-                  opacity: leftDone ? 0.5 : pressed ? 0.9 : 1,
-                  ...shadow,
-                })}
-              >
-                <Text numberOfLines={2} style={{ fontSize: 17, fontWeight: '800', color: C.text, textAlign: 'center' }}>
-                  {leftItem.ko}
-                </Text>
-                <Text numberOfLines={1} style={{ fontSize: 11.5, color: C.skyDark, marginTop: 2 }}>
-                  {leftItem.romanization}
-                </Text>
-              </Pressable>
+              <Animated.View style={{ flex: 1, transform: [{ translateX: leftBad ? shakeX : 0 }] }}>
+                <Pressable
+                  onPress={() => tapLeft(rowIdx)}
+                  style={({ pressed }) => ({
+                    flex: 1,
+                    minHeight: 70,
+                    borderRadius: 16,
+                    paddingHorizontal: 10,
+                    paddingVertical: 10,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    backgroundColor: leftDone
+                      ? C.greenBg
+                      : leftBad
+                        ? '#FFF1F2'
+                        : leftSel
+                          ? C.skySoft
+                          : '#FFFFFF',
+                    borderWidth: 2,
+                    borderColor: leftDone
+                      ? C.greenLine
+                      : leftBad
+                        ? C.heart
+                        : leftSel
+                          ? C.skyDark
+                          : C.line,
+                    opacity: leftDone ? 0.5 : pressed ? 0.9 : 1,
+                    ...shadow,
+                  })}
+                >
+                  <Text numberOfLines={2} style={{ fontSize: 17, fontWeight: '800', color: C.text, textAlign: 'center' }}>
+                    {leftItem.ko}
+                  </Text>
+                  <Text numberOfLines={1} style={{ fontSize: 11.5, color: C.skyDark, marginTop: 2 }}>
+                    {leftItem.romanization}
+                  </Text>
+                </Pressable>
+              </Animated.View>
 
               {/* Right: Meaning */}
-              <Pressable
-                onPress={() => tapRight(rightIdx)}
-                style={({ pressed }) => ({
-                  flex: 1,
-                  minHeight: 70,
-                  borderRadius: 16,
-                  paddingHorizontal: 10,
-                  paddingVertical: 10,
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  backgroundColor: rightDone
-                    ? C.greenBg
-                    : rightBad
-                      ? '#FFF1F2'
-                      : rightSel
-                        ? C.skySoft
-                        : '#FFFFFF',
-                  borderWidth: 2,
-                  borderColor: rightDone
-                    ? C.greenLine
-                    : rightBad
-                      ? C.heart
-                      : rightSel
-                        ? C.skyDark
-                        : C.line,
-                  opacity: rightDone ? 0.5 : pressed ? 0.9 : 1,
-                  ...shadow,
-                })}
-              >
-                <Text numberOfLines={3} style={{ fontSize: 14, fontWeight: '700', color: C.text, textAlign: 'center' }}>
-                  {rightItem.meaning}
-                </Text>
-              </Pressable>
+              <Animated.View style={{ flex: 1, transform: [{ translateX: rightBad ? shakeX : 0 }] }}>
+                <Pressable
+                  onPress={() => tapRight(rightIdx)}
+                  style={({ pressed }) => ({
+                    flex: 1,
+                    minHeight: 70,
+                    borderRadius: 16,
+                    paddingHorizontal: 10,
+                    paddingVertical: 10,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    backgroundColor: rightDone
+                      ? C.greenBg
+                      : rightBad
+                        ? '#FFF1F2'
+                        : rightSel
+                          ? C.skySoft
+                          : '#FFFFFF',
+                    borderWidth: 2,
+                    borderColor: rightDone
+                      ? C.greenLine
+                      : rightBad
+                        ? C.heart
+                        : rightSel
+                          ? C.skyDark
+                          : C.line,
+                    opacity: rightDone ? 0.5 : pressed ? 0.9 : 1,
+                    ...shadow,
+                  })}
+                >
+                  <Text numberOfLines={3} style={{ fontSize: 14, fontWeight: '700', color: C.text, textAlign: 'center' }}>
+                    {rightItem.meaning}
+                  </Text>
+                </Pressable>
+              </Animated.View>
             </View>
           );
         })}

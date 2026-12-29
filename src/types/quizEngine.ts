@@ -73,6 +73,8 @@ export interface ChapterNodeData {
   totalSessions: number;
   activeStopIndex: number; // 0..5 for active node, 6 when all 6 nodes done (chest stop)
   nextNodeTitle: string;
+  isFutureChapter?: boolean;
+  isAdmin?: boolean;
 }
 
 export interface GrammarCard {

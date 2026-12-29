@@ -2,7 +2,7 @@
 // Uses Momoring's Chinese character portraits (Person.tsx) and Zone B natural Chirp3-HD Korean audio.
 import { Ionicons } from '@expo/vector-icons';
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { Animated, Platform, Pressable, ScrollView, Text, View } from 'react-native';
 import { useAudioPreloader, type PreloadAudioItem } from '../hooks/useAudioPreloader';
 import { useScreenSize } from '../components/DeviceFrame';
 import { Person } from '../components/Person';
@@ -137,10 +137,10 @@ export function KDramaScreen() {
           </View>
         </Tap>
 
-        {/* 10 K-Drama category tiles (5 rows × 2 columns, equal size & full viewport height) */}
-        <View style={{ flex: 1, gap: 10 }}>
+        {/* 10 K-Drama category tiles (5 rows × 2 columns, identical card height & locked bottom progress bar) */}
+        <View style={{ flex: 1, gap: 14 }}>
           {groupRows.map((row, rowIdx) => (
-            <View key={rowIdx} style={{ flex: 1, flexDirection: 'row', gap: 10, minHeight: 116 }}>
+            <View key={rowIdx} style={{ flex: 1, flexDirection: 'row', gap: 14, minHeight: 156 }}>
               {row.map((g) => {
                 const list = scenesInGroup(g.id);
                 const done = list.filter((x) => s.kdramaPassed.includes(x.id)).length;
@@ -157,9 +157,10 @@ export function KDramaScreen() {
                       st.card,
                       {
                         flex: 1,
-                        paddingVertical: 14,
-                        paddingHorizontal: 14,
-                        justifyContent: 'center',
+                        minHeight: 156,
+                        padding: 20,
+                        borderRadius: 24,
+                        justifyContent: 'space-between',
                         alignItems: 'center',
                         borderWidth: 2,
                         borderColor: isNow ? C.sky : 'transparent',
@@ -167,18 +168,24 @@ export function KDramaScreen() {
                       },
                     ]}
                   >
-                    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center' }}>
-                      <Ionicons name={full ? 'checkmark-circle' : 'film'} size={17} color={full ? C.green : C.skyDark} style={{ marginRight: 6 }} />
-                      <Text numberOfLines={2} style={{ fontSize: 14.5, fontWeight: '800', color: C.text, textAlign: 'center', flexShrink: 1 }}>
-                        {g.name[nl]}
+                    <View style={{ width: '100%', alignItems: 'center' }}>
+                      <View style={{ minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'center' }}>
+                        <Ionicons name={full ? 'checkmark-circle' : 'film'} size={17} color={full ? C.green : C.skyDark} style={{ marginRight: 6 }} />
+                        <Text numberOfLines={2} style={{ fontSize: 14.5, fontWeight: '800', color: C.text, textAlign: 'center', flexShrink: 1, lineHeight: 20 }}>
+                          {g.name[nl]}
+                        </Text>
+                      </View>
+                      <Text numberOfLines={1} style={{ fontSize: 11.5, color: C.skyDark, marginTop: 4, fontWeight: '600', textAlign: 'center' }}>
+                        {g.ko}
                       </Text>
                     </View>
-                    <Text style={{ fontSize: 11.5, color: C.skyDark, marginTop: 3, fontWeight: '600' }}>{g.ko}</Text>
-                    <Text style={{ fontSize: 12, color: C.sub, marginTop: 2 }}>
-                      {done}/{KDRAMA_GROUP_SIZE} {nl === 'id' ? 'selesai' : 'passed'}
-                    </Text>
-                    <View style={{ width: '82%', height: 6, borderRadius: 3, backgroundColor: C.skySoft, marginTop: 6, overflow: 'hidden' }}>
-                      <View style={{ width: `${(done / list.length) * 100}%`, height: 6, backgroundColor: C.green }} />
+                    <View style={{ width: '100%', alignItems: 'center', marginTop: 'auto', paddingTop: 12 }}>
+                      <Text style={{ fontSize: 12, color: C.sub }}>
+                        {done}/{KDRAMA_GROUP_SIZE} {nl === 'id' ? 'selesai' : 'passed'}
+                      </Text>
+                      <View style={{ width: '86%', height: 6, borderRadius: 3, backgroundColor: C.skySoft, marginTop: 6, overflow: 'hidden' }}>
+                        <View style={{ width: `${(done / list.length) * 100}%`, height: 6, backgroundColor: C.green }} />
+                      </View>
                     </View>
                   </Pressable>
                 );
@@ -454,6 +461,18 @@ function KDramaMatchBoard({
   const [matched, setMatched] = useState<number[]>([]);
   const [miss, setMiss] = useState(0);
   const [badPair, setBadPair] = useState<{ l: number; r: number } | null>(null);
+  const shakeX = useRef(new Animated.Value(0)).current;
+
+  const triggerShake = () => {
+    shakeX.setValue(0);
+    Animated.sequence([
+      Animated.timing(shakeX, { toValue: -7, duration: 60, useNativeDriver: Platform.OS !== 'web' }),
+      Animated.timing(shakeX, { toValue: 7, duration: 75, useNativeDriver: Platform.OS !== 'web' }),
+      Animated.timing(shakeX, { toValue: -5, duration: 75, useNativeDriver: Platform.OS !== 'web' }),
+      Animated.timing(shakeX, { toValue: 5, duration: 75, useNativeDriver: Platform.OS !== 'web' }),
+      Animated.timing(shakeX, { toValue: 0, duration: 65, useNativeDriver: Platform.OS !== 'web' }),
+    ]).start();
+  };
 
   const rows = Math.max(1, pairs.length);
   const gap = 12;
@@ -473,6 +492,7 @@ function KDramaMatchBoard({
       setBadPair({ l: lIdx, r: rIdx });
       setSelLeft(null);
       setSelRight(null);
+      triggerShake();
       setTimeout(() => setBadPair(null), 450);
     }
   };
@@ -518,39 +538,43 @@ function KDramaMatchBoard({
           const rightBad = badPair?.r === rightIdx;
           return (
             <View key={rowIdx} style={{ height: cardH, flexDirection: 'row', gap }}>
-              <Pressable
-                onPress={leftDone ? undefined : () => pickLeft(rowIdx)}
-                style={({ pressed }) => ({
-                  flex: 1, height: cardH, borderRadius: 18, paddingHorizontal: 12, paddingVertical: 8,
-                  alignItems: 'center', justifyContent: 'center', overflow: 'hidden',
-                  backgroundColor: leftDone ? C.greenBg : leftBad ? '#FFF1F2' : leftActive ? C.skySoft : '#fff',
-                  borderWidth: 2, borderColor: leftDone ? C.greenLine : leftBad ? C.heart : leftActive ? C.skyDark : C.line,
-                  opacity: leftDone ? 0.55 : pressed ? 0.92 : 1, ...shadow,
-                })}
-              >
-                <Text numberOfLines={3} adjustsFontSizeToFit style={{ textAlign: 'center', fontSize: 14, fontWeight: '700', color: C.text, lineHeight: 19 }}>
-                  {leftPair.left}
-                </Text>
-              </Pressable>
-              <Pressable
-                onPress={rightDone ? undefined : () => pickRight(rightIdx)}
-                style={({ pressed }) => ({
-                  flex: 1, height: cardH, borderRadius: 18, paddingHorizontal: 12, paddingVertical: 8,
-                  alignItems: 'center', justifyContent: 'center', overflow: 'hidden',
-                  backgroundColor: rightDone ? C.greenBg : rightBad ? '#FFF1F2' : rightActive ? C.skySoft : '#fff',
-                  borderWidth: 2, borderColor: rightDone ? C.greenLine : rightBad ? C.heart : rightActive ? C.skyDark : C.line,
-                  opacity: rightDone ? 0.55 : pressed ? 0.92 : 1, ...shadow,
-                })}
-              >
-                <Text numberOfLines={2} adjustsFontSizeToFit style={{ textAlign: 'center', fontSize: 15.5, fontWeight: '800', color: C.text, lineHeight: 21 }}>
-                  {rightPair.right}
-                </Text>
-                {rightPair.rom ? (
-                  <Text numberOfLines={2} style={{ textAlign: 'center', fontSize: 11, color: C.skyDark, marginTop: 3 }}>
-                    {rightPair.rom}
+              <Animated.View style={{ flex: 1, transform: [{ translateX: leftBad ? shakeX : 0 }] }}>
+                <Pressable
+                  onPress={leftDone ? undefined : () => pickLeft(rowIdx)}
+                  style={({ pressed }) => ({
+                    flex: 1, height: cardH, borderRadius: 18, paddingHorizontal: 12, paddingVertical: 8,
+                    alignItems: 'center', justifyContent: 'center', overflow: 'hidden',
+                    backgroundColor: leftDone ? C.greenBg : leftBad ? '#FFF1F2' : leftActive ? C.skySoft : '#fff',
+                    borderWidth: 2, borderColor: leftDone ? C.greenLine : leftBad ? C.heart : leftActive ? C.skyDark : C.line,
+                    opacity: leftDone ? 0.55 : pressed ? 0.92 : 1, ...shadow,
+                  })}
+                >
+                  <Text numberOfLines={3} adjustsFontSizeToFit style={{ textAlign: 'center', fontSize: 14, fontWeight: '700', color: C.text, lineHeight: 19 }}>
+                    {leftPair.left}
                   </Text>
-                ) : null}
-              </Pressable>
+                </Pressable>
+              </Animated.View>
+              <Animated.View style={{ flex: 1, transform: [{ translateX: rightBad ? shakeX : 0 }] }}>
+                <Pressable
+                  onPress={rightDone ? undefined : () => pickRight(rightIdx)}
+                  style={({ pressed }) => ({
+                    flex: 1, height: cardH, borderRadius: 18, paddingHorizontal: 12, paddingVertical: 8,
+                    alignItems: 'center', justifyContent: 'center', overflow: 'hidden',
+                    backgroundColor: rightDone ? C.greenBg : rightBad ? '#FFF1F2' : rightActive ? C.skySoft : '#fff',
+                    borderWidth: 2, borderColor: rightDone ? C.greenLine : rightBad ? C.heart : rightActive ? C.skyDark : C.line,
+                    opacity: rightDone ? 0.55 : pressed ? 0.92 : 1, ...shadow,
+                  })}
+                >
+                  <Text numberOfLines={2} adjustsFontSizeToFit style={{ textAlign: 'center', fontSize: 15.5, fontWeight: '800', color: C.text, lineHeight: 21 }}>
+                    {rightPair.right}
+                  </Text>
+                  {rightPair.rom ? (
+                    <Text numberOfLines={2} style={{ textAlign: 'center', fontSize: 11, color: C.skyDark, marginTop: 3 }}>
+                      {rightPair.rom}
+                    </Text>
+                  ) : null}
+                </Pressable>
+              </Animated.View>
             </View>
           );
         })}

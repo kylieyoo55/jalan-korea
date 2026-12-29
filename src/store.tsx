@@ -110,7 +110,7 @@ type Ctx = {
   s: State;
   set: (p: Partial<State>) => void;
   addXp: (amount: number) => void;
-  setTrackChapter: (track: Track, ch: number) => void;
+  setTrackChapter: (track: Track, ch: number, unlock?: boolean) => void;
   completeStep: (track: Track, ch: number, stepIdx: number) => void;
   completeNodeSession: (track: Track, ch: number, nodeIdx: number, totalSessions: number, usedSigs: string[]) => void;
   claimChapterChest: (track: Track, ch: number, bonusXp?: number) => boolean;
@@ -323,13 +323,15 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     }));
   };
 
-  const setTrackChapter = (track: Track, ch: number) => {
+  const setTrackChapter = (track: Track, ch: number, unlock = true) => {
     const clamped = Math.max(1, Math.min(150, ch));
     setS((prev) => ({
       ...prev,
       track,
       currentChapter: { ...prev.currentChapter, [track]: clamped },
-      unlockedChapter: { ...prev.unlockedChapter, [track]: Math.max(prev.unlockedChapter[track], clamped) },
+      unlockedChapter: unlock
+        ? { ...prev.unlockedChapter, [track]: Math.max(prev.unlockedChapter[track], clamped) }
+        : prev.unlockedChapter,
     }));
   };
 

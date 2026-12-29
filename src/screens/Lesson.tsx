@@ -2,7 +2,7 @@
 // Chapter dialogues feature Momoring's Chinese Panda face + Jalan Korea's 3D Baby Tiger face (SpeakerAvatar).
 import { Ionicons } from '@expo/vector-icons';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { Animated, Platform, Pressable, ScrollView, Text, View } from 'react-native';
 import { useScreenSize } from '../components/DeviceFrame';
 import { SpeakerAvatar } from '../components/SpeakerAvatar';
 import {
@@ -79,6 +79,18 @@ function MatchPairs({ words, nl, onComplete, hideRom = false }: { words: Word[];
   const [matched, setMatched] = useState<number[]>([]);
   const [miss, setMiss] = useState(0);
   const [badPair, setBadPair] = useState<{ l: number; r: number } | null>(null);
+  const shakeX = useRef(new Animated.Value(0)).current;
+
+  const triggerShake = () => {
+    shakeX.setValue(0);
+    Animated.sequence([
+      Animated.timing(shakeX, { toValue: -7, duration: 60, useNativeDriver: Platform.OS !== 'web' }),
+      Animated.timing(shakeX, { toValue: 7, duration: 75, useNativeDriver: Platform.OS !== 'web' }),
+      Animated.timing(shakeX, { toValue: -5, duration: 75, useNativeDriver: Platform.OS !== 'web' }),
+      Animated.timing(shakeX, { toValue: 5, duration: 75, useNativeDriver: Platform.OS !== 'web' }),
+      Animated.timing(shakeX, { toValue: 0, duration: 65, useNativeDriver: Platform.OS !== 'web' }),
+    ]).start();
+  };
 
   const rows = Math.max(1, pairs.length);
   const gap = 12;
@@ -98,6 +110,7 @@ function MatchPairs({ words, nl, onComplete, hideRom = false }: { words: Word[];
       setBadPair({ l: lIdx, r: rIdx });
       setSelLeft(null);
       setSelRight(null);
+      triggerShake();
       setTimeout(() => setBadPair(null), 450);
     }
   };
@@ -138,39 +151,43 @@ function MatchPairs({ words, nl, onComplete, hideRom = false }: { words: Word[];
           const rightBad = badPair?.r === rightIdx;
           return (
             <View key={wLeft.id} style={{ height: cardH, flexDirection: 'row', gap }}>
-              <Pressable
-                onPress={leftDone ? undefined : () => pickLeft(rowIdx)}
-                style={({ pressed }) => ({
-                  flex: 1, height: cardH, borderRadius: 18, paddingHorizontal: 12, paddingVertical: 8,
-                  alignItems: 'center', justifyContent: 'center', overflow: 'hidden',
-                  backgroundColor: leftDone ? C.greenBg : leftBad ? '#FFF1F2' : leftActive ? C.skySoft : '#fff',
-                  borderWidth: 2, borderColor: leftDone ? C.greenLine : leftBad ? C.heart : leftActive ? C.skyDark : C.line,
-                  opacity: leftDone ? 0.55 : pressed ? 0.92 : 1, ...shadow,
-                })}
-              >
-                <Text numberOfLines={3} adjustsFontSizeToFit style={{ textAlign: 'center', fontSize: 15, fontWeight: '700', color: C.text }}>
-                  {wLeft.m[nl]}
-                </Text>
-              </Pressable>
-              <Pressable
-                onPress={rightDone ? undefined : () => pickRight(rightIdx)}
-                style={({ pressed }) => ({
-                  flex: 1, height: cardH, borderRadius: 18, paddingHorizontal: 12, paddingVertical: 8,
-                  alignItems: 'center', justifyContent: 'center', overflow: 'hidden',
-                  backgroundColor: rightDone ? C.greenBg : rightBad ? '#FFF1F2' : rightActive ? C.skySoft : '#fff',
-                  borderWidth: 2, borderColor: rightDone ? C.greenLine : rightBad ? C.heart : rightActive ? C.skyDark : C.line,
-                  opacity: rightDone ? 0.55 : pressed ? 0.92 : 1, ...shadow,
-                })}
-              >
-                <Text numberOfLines={2} adjustsFontSizeToFit style={{ textAlign: 'center', fontSize: 19, fontWeight: '800', color: C.text }}>
-                  {wRight.ko}
-                </Text>
-                {!hideRom && wRight.rom ? (
-                  <Text numberOfLines={1} style={{ textAlign: 'center', fontSize: 12, color: C.skyDark, marginTop: 3 }}>
-                    {wRight.rom}
+              <Animated.View style={{ flex: 1, transform: [{ translateX: leftBad ? shakeX : 0 }] }}>
+                <Pressable
+                  onPress={leftDone ? undefined : () => pickLeft(rowIdx)}
+                  style={({ pressed }) => ({
+                    flex: 1, height: cardH, borderRadius: 18, paddingHorizontal: 12, paddingVertical: 8,
+                    alignItems: 'center', justifyContent: 'center', overflow: 'hidden',
+                    backgroundColor: leftDone ? C.greenBg : leftBad ? '#FFF1F2' : leftActive ? C.skySoft : '#fff',
+                    borderWidth: 2, borderColor: leftDone ? C.greenLine : leftBad ? C.heart : leftActive ? C.skyDark : C.line,
+                    opacity: leftDone ? 0.55 : pressed ? 0.92 : 1, ...shadow,
+                  })}
+                >
+                  <Text numberOfLines={3} adjustsFontSizeToFit style={{ textAlign: 'center', fontSize: 15, fontWeight: '700', color: C.text }}>
+                    {wLeft.m[nl]}
                   </Text>
-                ) : null}
-              </Pressable>
+                </Pressable>
+              </Animated.View>
+              <Animated.View style={{ flex: 1, transform: [{ translateX: rightBad ? shakeX : 0 }] }}>
+                <Pressable
+                  onPress={rightDone ? undefined : () => pickRight(rightIdx)}
+                  style={({ pressed }) => ({
+                    flex: 1, height: cardH, borderRadius: 18, paddingHorizontal: 12, paddingVertical: 8,
+                    alignItems: 'center', justifyContent: 'center', overflow: 'hidden',
+                    backgroundColor: rightDone ? C.greenBg : rightBad ? '#FFF1F2' : rightActive ? C.skySoft : '#fff',
+                    borderWidth: 2, borderColor: rightDone ? C.greenLine : rightBad ? C.heart : rightActive ? C.skyDark : C.line,
+                    opacity: rightDone ? 0.55 : pressed ? 0.92 : 1, ...shadow,
+                  })}
+                >
+                  <Text numberOfLines={2} adjustsFontSizeToFit style={{ textAlign: 'center', fontSize: 19, fontWeight: '800', color: C.text }}>
+                    {wRight.ko}
+                  </Text>
+                  {!hideRom && wRight.rom ? (
+                    <Text numberOfLines={1} style={{ textAlign: 'center', fontSize: 12, color: C.skyDark, marginTop: 3 }}>
+                      {wRight.rom}
+                    </Text>
+                  ) : null}
+                </Pressable>
+              </Animated.View>
             </View>
           );
         })}

@@ -5,7 +5,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, Switch, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ExamArt } from '../art';
-import { ChapterNodeMap } from '../components/ChapterNodeMap';
+import { UnifiedNodeMap } from '../components/UnifiedNodeMap';
 import { useLayoutMode } from '../components/DeviceFrame';
 import { HomeTiger } from '../components/HomeTiger';
 import { TrackModal } from '../components/TrackModal';
@@ -161,19 +161,7 @@ function ChapterStrip({ track }: { track: Track }) {
             <React.Fragment key={num}>
               <Tap
                 onPress={() => {
-                  if (!planOk) {
-                    nav.push({ name: 'pricing', reason: 'node', recommended: plan === 'free' ? 'pro' : 'plus' });
-                    return;
-                  }
-                  if (gateLocked) {
-                    showToast(
-                      nl === 'id'
-                        ? `Lulus Ujian Bab ${unlocked} (20 soal, maks. 3 salah) untuk membuka Bab ${num}!`
-                        : `Pass Chapter ${unlocked} Test (20 Qs, ≤3 wrong) to unlock Chapter ${num}!`,
-                    );
-                    return;
-                  }
-                  setTrackChapter(track, num);
+                  setTrackChapter(track, num, false);
                 }}
               >
                 <View
@@ -257,7 +245,7 @@ function ChapterStrip({ track }: { track: Track }) {
 export function HomeScreen() {
   const displayName = useDisplayName();
   const { s, set, claimChapterChest } = useStore();
-  const { sub, isAdmin, plan, trialActive, trialDaysLeft } = useSubscription();
+  const { sub, isAdmin, bypassAdmin, plan, trialActive, trialDaysLeft } = useSubscription();
   const nav = useNav();
   const ins = useSafeAreaInsets();
   const { isTablet } = useLayoutMode();
@@ -267,6 +255,8 @@ export function HomeScreen() {
   const nl = s.nl;
   const track = s.track;
   const chNum = s.currentChapter[track];
+  const unlocked = s.unlockedChapter[track];
+  const isFutureChapter = !bypassAdmin && chNum > unlocked;
   const ch = getChapter(track, chNum);
   const chKey = `${track}:${chNum}`;
   const done = s.chapterSteps[chKey] ?? 0;
@@ -280,15 +270,38 @@ export function HomeScreen() {
         chapterStepsDone: done,
         nodeProgressMap: s.nodeProgress[chKey],
         claimedChests: s.claimedChests,
+        unlockedChapter: unlocked,
+        isAdmin: bypassAdmin,
       }),
-    [track, chNum, ch.hook, nl, done, s.nodeProgress, chKey, s.claimedChests],
+    [track, chNum, ch.hook, nl, done, s.nodeProgress, chKey, s.claimedChests, unlocked, bypassAdmin],
   );
   const chPlanOk = canAccessChapter(sub, chNum, track, isAdmin);
   const cp = checkpointAfterChapter(track, chNum);
   const cpReady = !!cp && done >= 6 && !s.checkpointsPassed.includes(cp.id);
   const t = todayIdx();
 
+  const handleLockedStep = () => {
+    playSfx('wrong', s.sound);
+    showToast(
+      nl === 'id'
+        ? 'Selesaikan node sebelumnya terlebih dahulu.'
+        : 'Please complete the previous node first.',
+    );
+  };
+
   const openStepGated = (stepIdx: number) => {
+    if (bypassAdmin) {
+      nav.push({ name: 'lesson', track, chapter: chNum, step: stepIdx });
+      return;
+    }
+    if (nodeData.nodes[stepIdx]?.isLocked) {
+      handleLockedStep();
+      return;
+    }
+    if (isFutureChapter && stepIdx === 0) {
+      nav.push({ name: 'lesson', track, chapter: chNum, step: 0 });
+      return;
+    }
     if (!chPlanOk) {
       nav.push({ name: 'pricing', reason: 'node', recommended: plan === 'free' ? 'pro' : 'plus' });
       return;
@@ -471,23 +484,27 @@ export function HomeScreen() {
           ) : (
             <CTA
               label={
-                !chPlanOk
-                  ? (nl === 'id' ? '👑 Buka Bab Ini dengan Pro' : '👑 Unlock Chapter with Pro')
-                  : done < 6 && nodeData.completedSessions > 0
-                    ? `${tr('continueLearning', nl)} · ${nodeData.nextNodeTitle}`
-                    : tr('startLearning', nl)
+                isFutureChapter
+                  ? `${tr('startLearning', nl)} · 1. ${nodeData.nextNodeTitle}`
+                  : !chPlanOk
+                    ? (nl === 'id' ? '👑 Buka Bab Ini dengan Pro' : '👑 Unlock Chapter with Pro')
+                    : done < 6 && nodeData.completedSessions > 0
+                      ? `${tr('continueLearning', nl)} · ${nodeData.nextNodeTitle}`
+                      : tr('startLearning', nl)
               }
-              icon={chPlanOk ? 'play' : 'lock-closed'}
-              onPress={() => openStepGated(done >= 6 ? 0 : done)}
+              icon={isFutureChapter || chPlanOk ? 'play' : 'lock-closed'}
+              onPress={() => openStepGated(isFutureChapter ? 0 : done >= 6 ? 0 : done)}
             />
           )}
         </Card>
 
-        {/* Single Unified 6-Node Progress Ring + Lucky Pouch Roadmap (Ch. 1..150) */}
-        <ChapterNodeMap
+        {/* Single Unified 6-Node Segmented Progress Ring + Lucky Pouch Roadmap (Ch. 1..150) */}
+        <UnifiedNodeMap
           data={nodeData}
           nl={nl}
+          isAdmin={bypassAdmin}
           onOpenStep={openStepGated}
+          onLockedStep={handleLockedStep}
           onClaimChest={handleClaimChest}
         />
 

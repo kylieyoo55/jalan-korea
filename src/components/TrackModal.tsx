@@ -96,11 +96,15 @@ export function TrackModal({ visible, onClose }: { visible: boolean; onClose: ()
                     key={lv.idx}
                     onPress={() => {
                       onClose();
+                      if (!lvOk && lv.from > s.unlockedChapter[active]) {
+                        setTrackChapter(active, lv.from, false);
+                        return;
+                      }
                       if (!lvOk) {
                         nav.push({ name: 'pricing', reason: 'node', recommended: plan === 'free' ? 'pro' : 'plus' });
                         return;
                       }
-                      setTrackChapter(active, lv.from);
+                      setTrackChapter(active, lv.from, false);
                     }}
                     style={{
                       flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
