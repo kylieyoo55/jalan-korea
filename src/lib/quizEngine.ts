@@ -533,8 +533,8 @@ export function buildNodeSession({
 
   switch (node.type) {
     case 'learn_a': {
-      // Grammar Mini Card A + Group A words & sentences (7 questions: 6 core + 1 matching_pairs)
-      grammarCard = content.grammarA;
+      // Grammar Mini Card A (shown once on Session 1/2 only) + Group A words & sentences (7 questions: 6 core + 1 matching_pairs)
+      grammarCard = sessionIndex === 0 ? content.grammarA : undefined;
       const wA = content.wordsA;
       const sA = content.sentencesA;
 
@@ -600,8 +600,8 @@ export function buildNodeSession({
     }
 
     case 'learn_b': {
-      // Grammar Mini Card B + Group B words & sentences (7 questions)
-      grammarCard = content.grammarB;
+      // Grammar Mini Card B (shown once on Session 1/2 only) + Group B words & sentences (7 questions)
+      grammarCard = sessionIndex === 0 ? content.grammarB : undefined;
       const wB = content.wordsB;
       const sB = content.sentencesB;
 

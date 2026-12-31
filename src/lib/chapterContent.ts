@@ -133,13 +133,12 @@ export interface MemeSceneMatch {
   score: number;
 }
 
-const NEGATION_KO_RE = /(없어요|없어|없습니다|없는데|아니에요|아니야|아닙니다|안\s|못\s|말고|하지 마|싫어)/;
-const NEGATION_EN_RE = /\b(don't|doesn't|didn't|not|never|no money|cannot|can't|dislike|no)\b/;
+const NEGATION_KO_RE =
+  /(없어요|없어|없습니다|없는데|아니에요|아니야|아닙니다|(?:^|[\s,])안\s|(?:^|[\s,])못\s|하지\s*마|안\s*돼|안\s*됩니다|말고|싫어)/;
+const NEGATION_EN_RE = /\b(don't|doesn't|didn't|not|never|no money|cannot|can't|dislike)\b/;
 const NEGATION_ID_RE = /\b(bukan|tidak|jangan|belum|tanpa)\b/;
-
-const QUESTION_KO_RE = /(뭐|무엇|어디|언제|누구|왜|어떻게|몇|무슨|어느|얼마|인가요|나요\?|까요\?|세요\?|어요\?|아요\?)/;
-const QUESTION_EN_RE = /\b(what|where|when|who|why|how|which|are you|do you|can you)\b/;
-const QUESTION_ID_RE = /\b(apa|di mana|kapan|siapa|mengapa|kenapa|bagaimana|berapa)\b/;
+const POLITE_NON_NEG_RE =
+  /(천만에요|별거 아니에요|괜찮아요|you're welcome|not at all|don't worry|sama-sama|tidak apa-apa)/i;
 
 const POSITIVE_MORE_KO_RE = /(더\s|좋아|맛있|최고|많이|빨리|보다)/;
 const POSITIVE_MORE_EN_RE = /\b(better|more|bigger|love|best|delicious|yummy)\b/;
@@ -150,16 +149,19 @@ const LESS_SMALL_EN_RE = /\b(less|small|little|cheap|short)\b/;
 const LESS_SMALL_ID_RE = /\b(sedikit|kecil|murah)\b/;
 
 /**
- * Strictly matches a Korean sentence to a semantically fitting 3D clay animal meme scene.
- * - Matches `ko`, `en`, and `id` SEPARATELY with strict word boundaries (`\b`) to eliminate
- *   cross-language & substring false positives (`teacher`->`tea`, `weather`->`eat`, `airport`->`air`, `later`->`late`).
- * - Concrete topics (score 5/4) are checked before generic moods/questions/negations (score 3).
+ * Strictly matches a Korean sentence to what the 3D clay animal meme image ACTUALLY depicts.
+ * - Avoids Indonesian polysemy traps (`buku` in `buku tabungan`, `pesan` in `mau pesan apa`,
+ *   `kantor` in `kantor pos`/`kantor imigrasi`, `berapa` in `berapa orang`, `belajar` in `belajar menyetir`).
+ * - Fixes Korean/English substring & grammar false positives (`동안 ` vs `안 `, `배가` in `택배가`/`선배가`,
+ *   bare `\bbroke\b` in `"A fire broke out."`, bare `\bbook\b` in `"book online"`, statements containing `when`/`how`).
+ * - Concrete visual scenes (score 5/4) precede generic moods/questions/negations (score 3).
  * - Unmatched neutral statements return score 1 (`meme_talking_chat`) and are filtered out by `quizEngine.ts`.
  */
 export function matchMemeScene(ko: string, en: string, idText = ''): MemeSceneMatch {
   const koText = ko.trim();
   const enLower = en.toLowerCase();
   const idLower = idText.toLowerCase();
+  const hay = `${koText} ${enLower} ${idLower}`;
 
   const isNeg =
     NEGATION_KO_RE.test(koText) || NEGATION_EN_RE.test(enLower) || NEGATION_ID_RE.test(idLower);
@@ -167,9 +169,7 @@ export function matchMemeScene(ko: string, en: string, idText = ''): MemeSceneMa
     koText.endsWith('?') ||
     en.trim().endsWith('?') ||
     idText.trim().endsWith('?') ||
-    QUESTION_KO_RE.test(koText) ||
-    QUESTION_EN_RE.test(enLower) ||
-    QUESTION_ID_RE.test(idLower);
+    /(까요|나요|습니까|입니까)\s*$/.test(koText);
   const isMore =
     POSITIVE_MORE_KO_RE.test(koText) ||
     POSITIVE_MORE_EN_RE.test(enLower) ||
@@ -179,11 +179,10 @@ export function matchMemeScene(ko: string, en: string, idText = ''): MemeSceneMa
     LESS_SMALL_EN_RE.test(enLower) ||
     LESS_SMALL_ID_RE.test(idLower);
 
-  // 1. Coffee / Café / Latte / Americano ONLY (score 5) — NEVER water, bread, tea, teacher, or airport!
+  // 1. Coffee / Café / Latte / Americano / Espresso / Beans ONLY (score 5)
   if (
-    /(커피|아메리카노|라떼|카페|에스프레소)/.test(koText) ||
-    /\b(coffee|cafe|café|latte|americano|espresso|cappuccino)\b/.test(enLower) ||
-    /\b(kopi|kafe|latte|americano)\b/.test(idLower)
+    /(커피|아메리카노|라떼|카페|에스프레소|원두)/.test(koText) ||
+    /\b(coffee|cafe|café|latte|americano|espresso|cappuccino)\b/.test(enLower)
   ) {
     return {
       assetKey: 'meme_tiger_coffee',
@@ -193,81 +192,11 @@ export function matchMemeScene(ko: string, en: string, idText = ''): MemeSceneMa
     };
   }
 
-  // 2. Hospital / Clinic / Pharmacy / Doctor / Sick / Pain (score 5)
+  // 2. Empty Wallet / No Money / Too Expensive ONLY (score 5) — checked before meme_bank_money!
+  //    NEVER match bare `\bbroke\b` (which falsely matched "A fire broke out.").
   if (
-    /(병원|약국|의사|아파|아프|감기|열이|머리가|배가|두통|복통|처방|치료|응급|119|약[을이가]?\s*(먹|드|사|받))/.test(koText) ||
-    /\b(hospital|clinic|doctor|pharmacy|medicine|sick|hurts?|pain|fever|headache|stomachache)\b/.test(enLower) ||
-    /\b(rumah sakit|dokter|apotek|obat|sakit|demam)\b/.test(idLower)
-  ) {
-    return {
-      assetKey: 'meme_hospital_doctor',
-      symbol: isNeg ? '≠' : isQ ? '?' : '=',
-      caption: { id: 'Klinik & Kesehatan', en: 'Clinic & Health' },
-      score: 5,
-    };
-  }
-
-  // 3. Weather / Rain / Snow / Umbrella / Seasons (score 5)
-  if (
-    /(날씨|비가|비를|눈이|우산|더워|덥다|추워|춥다|맑아|맑고|흐려|흐리|바람|태풍|봄|여름|가을|겨울)/.test(koText) ||
-    /\b(weather|rain|raining|rainy|snow|snowing|umbrella|sunny|cloudy|windy|season|humid)\b/.test(enLower) ||
-    /\b(cuaca|hujan|salju|payung|cerah|musim)\b/.test(idLower)
-  ) {
-    return {
-      assetKey: 'meme_weather_rain',
-      symbol: isQ ? '?' : '=',
-      caption: { id: 'Cuaca & Musim', en: 'Weather & Seasons' },
-      score: 5,
-    };
-  }
-
-  // 4. Factory / Safety Helmet / Workplace / Office / Boss / Tools (score 5)
-  if (
-    /(공장|안전모|안전화|보호구|장갑|기계|전원|창고|상자|작업|사장님|회사|출근|퇴근|야근|회의|동료|사무실|근무|안전|위험|헬멧|용접)/.test(koText) ||
-    /\b(factory|helmet|gloves|machine|warehouse|workplace|office|boss|safety|colleague|overtime|shift|work|working)\b/.test(enLower) ||
-    /\b(pabrik|helm|sarung tangan|mesin|gudang|kantor|bos|kerja|pekerjaan|keselamatan)\b/.test(idLower)
-  ) {
-    return {
-      assetKey: 'meme_work_factory',
-      symbol: isNeg ? '≠' : isQ ? '?' : '=',
-      caption: { id: 'Kerja & Keselamatan', en: 'Work & Safety' },
-      score: 5,
-    };
-  }
-
-  // 5. Study / School / Student / Teacher / Book / Exam / Class (score 5)
-  if (
-    /(공부|학교|학생|선생님|교실|도서관|시험|숙제|수업|책[을이가]?\s|단어|한국어|문법|발음)/.test(koText) ||
-    /\b(study|studying|school|student|teacher|book|books|exam|test|homework|library|classroom|class|lesson)\b/.test(enLower) ||
-    /\b(belajar|sekolah|pelajar|guru|buku|ujian|pr|perpustakaan|kelas)\b/.test(idLower)
-  ) {
-    return {
-      assetKey: 'meme_study_school',
-      symbol: isQ ? '?' : '=',
-      caption: { id: 'Belajar & Sekolah', en: 'Study & School' },
-      score: 5,
-    };
-  }
-
-  // 6. Korean Food / Meals / Eating / Restaurant / Delicious / Hungry (score 5)
-  if (
-    /(비빔밥|불고기|김치|라면|삼겹살|치킨|식당|음식|밥[을이가]?(?:\s|$|[.,?!])|먹[어고다었으]|드시|맛있|맛없|배고|점심|저녁|아침\s*식사|식사|반찬|요리)/.test(koText) ||
-    /\b(food|eat|eating|ate|meal|delicious|tasty|yummy|hungry|restaurant|lunch|dinner|breakfast|bibimbap|bulgogi|kimchi|ramen|spicy)\b/.test(enLower) ||
-    /\b(makan|makanan|nasi|enak|lezat|lapar|restoran|bibimbap|bulgogi|kimchi|pedas)\b/.test(idLower)
-  ) {
-    return {
-      assetKey: 'meme_puppy_food',
-      symbol: isNeg ? '≠' : isMore ? '>' : '=',
-      caption: { id: 'Makanan & Makan', en: 'Food & Eating' },
-      score: 5,
-    };
-  }
-
-  // 7. Broke / No Money / Too Expensive / Empty Wallet ONLY (score 5)
-  if (
-    /(돈이\s*없|돈\s*없|비싸|비쌉|비싸요|지갑이\s*비|지갑을\s*잃)/.test(koText) ||
-    /\b(broke|no money|too expensive|expensive|empty wallet|lost my wallet)\b/.test(enLower) ||
-    /\b(mahal|tidak punya uang|dompet kosong)\b/.test(idLower)
+    /(돈이\s*없|돈\s*없|돈이\s*부족|지갑이\s*비|지갑을\s*잃|비싸|비쌉|비싸요|비싼|너무\s*비)/.test(koText) ||
+    /\b(no money|don't have (any )?money|out of money|i'm broke|am broke|empty wallet|lost my wallet|too expensive|expensive|pricey)\b/.test(enLower)
   ) {
     return {
       assetKey: 'meme_tiger_broke',
@@ -277,11 +206,112 @@ export function matchMemeScene(ko: string, en: string, idText = ''): MemeSceneMa
     };
   }
 
-  // 8. Shopping / Store / Market / Discount / Fruit / Buy / Price (score 5)
+  // 3. Bank / Bankbook / Remittance / Account / Card / Cash / Salary (score 5)
+  //    Word-boundary `출금`/`입금` so `출입금지` ("no entry") never matches `입금`.
   if (
-    /(얼마|깎아|할인|가게|시장|쇼핑|사과|바나나|과일|옷[을이가]?|신발|가방|봉투|살\s*거|샀어요|사요|계산|가격|천\s*원|만\s*원)/.test(koText) ||
-    /\b(how much|discount|shop|shopping|buy|buying|bought|clothes|shoes|bag|price|market|apple|banana|fruit|won|cheap)\b/.test(enLower) ||
-    /\b(berapa|diskon|belanja|toko|pasar|beli|baju|sepatu|tas|harga|apel|pisang|murah)\b/.test(idLower)
+    /(은행|통장|계좌|송금|환전|돈을\s*보내|돈을\s*찾|현금|신용카드|체크카드|카드[로가을]?\s*(?:결제|계산|써|쓰|내)|월급|급여|수수료|(?:^|[\s,])출금|(?:^|[\s,])입금|대출)/.test(koText) ||
+    /\b(bank|bankbook|bank account|remittance|send money|wire money|currency exchange|exchange money|atm|salary|paycheck|cash|credit card)\b/.test(enLower)
+  ) {
+    return {
+      assetKey: 'meme_bank_money',
+      symbol: isNeg ? '≠' : isQ ? '?' : '=',
+      caption: { id: 'Bank & Keuangan', en: 'Bank & Money' },
+      score: 5,
+    };
+  }
+
+  // 4. Hospital / Clinic / Pharmacy / Doctor / Sick / Fever / Pain (score 5)
+  //    NEVER match bare `배가` or `열이` (which matched `택배가`, `선배가`).
+  if (
+    !/재방문\s*의사/.test(koText) &&
+    (
+      /(병원|약국|(?:^|[\s,])의사(?!\s*(?:소통|결정|표현|전달|를\s*표|\d))|진료|내과|치과|응급실|구급차|감기|두통|복통|처방|치료|주사|아파(?!트)|아프|(?:^|[\s,])머리가\s*(?:아|지끈|어지)|(?:^|[\s,])배가\s*(?:아|탈)|(?:^|[\s,])목이\s*(?:아|부)|(?:^|[\s,])열이\s*(?:나|많|높)|(?:^|[\s,])약[을이가]?\s*(?:먹|드|사|받|짓))/.test(koText) ||
+      /\b(hospital|clinic|doctor|pharmacy|medicine|prescription|fever|headache|stomachache|cough|coughing|sick|hurts?)\b/.test(enLower)
+    )
+  ) {
+    return {
+      assetKey: 'meme_hospital_doctor',
+      symbol: isNeg ? '≠' : isQ ? '?' : '=',
+      caption: { id: 'Klinik & Kesehatan', en: 'Clinic & Health' },
+      score: 5,
+    };
+  }
+
+  // 5. Rain / Umbrella / Raincoat / Typhoon / Monsoon / Drizzle ONLY (score 5)
+  //    Image depicts yellow raincoat + clear umbrella + rain clouds + puddle.
+  //    Word-boundary `비가`/`비를` so `참가비가`, `준비가`, `관리비를`, `설비를` never match!
+  if (
+    /(?:^|[\s,])(?:비가|비를|비\s*오|비\s*와|비\s*내|빗소리|우산|장마|태풍|소나기|우비)/.test(koText) ||
+    /\b(rain|raining|rainy|umbrella|raincoat|typhoon|monsoon|drizzle|downpour)\b/.test(enLower)
+  ) {
+    return {
+      assetKey: 'meme_weather_rain',
+      symbol: isQ ? '?' : '=',
+      caption: { id: 'Hujan & Payung', en: 'Rain & Umbrella' },
+      score: 5,
+    };
+  }
+
+  // 6. Factory / Safety Helmet / Protective Gear / Tools / Warehouse Boxes (score 5)
+  //    Explicitly exclude post office, immigration, and bank; NEVER match bare `office` or `kantor`.
+  if (
+    !/(우체국|출입국|사무소|은행)/.test(koText) &&
+    !/\b(post office|immigration|bank)\b/.test(enLower) &&
+    (
+      /(공장|안전모|안전화|보호구|장갑|기계|전원|창고|상자|작업|반장님|사장님|회사|출근|퇴근|야근|근무|산업\s*재해|안전\s*교육|헬멧|용접|불량품|지게차)/.test(koText) ||
+      /\b(factory|helmet|safety vest|work gloves|machine|machinery|warehouse|workplace|foreman|safety gear|welding|forklift|overtime|defective)\b/.test(enLower)
+    )
+  ) {
+    return {
+      assetKey: 'meme_work_factory',
+      symbol: isNeg ? '≠' : isQ ? '?' : '=',
+      caption: { id: 'Kerja & Keselamatan', en: 'Work & Safety' },
+      score: 5,
+    };
+  }
+
+  // 7. Study / School / Classroom / Books / Exam / Korean Class (score 5)
+  //    Image depicts tiger with glasses at a school desk writing in a notebook with books & chalkboard.
+  //    Explicitly exclude bankbook, reservation, driving, taekwondo, swimming, cooking; NEVER match bare `book`/`buku`/`belajar`.
+  if (
+    !/(통장|예약|운전|태권도|수영|요리)/.test(koText) &&
+    !/\b(bankbook|reserve|reservation|driving|drive|taekwondo|swimming|cook|cooking)\b/.test(enLower) &&
+    (
+      /(공부|학교|학생|선생님|교실|도서관|시험|숙제|수업|학원|칠판|연필|공책|교과서|단어|문법|발음|한국어[를을이가은는]?\s*(?:공부|배우|배워|수업|읽|쓰|잘|어려|재미)|(?:^|[\s,])책[을이가은는도]?\s*(?:읽|보|사|있|없|넣|빌리|많|다섯|권))/.test(koText) ||
+      /\b(study|studying|school|student|teacher|classroom|library|exam|homework|textbook|notebook|korean class|read a book|reading a book|books)\b/.test(enLower)
+    )
+  ) {
+    return {
+      assetKey: 'meme_study_school',
+      symbol: isQ ? '?' : '=',
+      caption: { id: 'Belajar & Sekolah', en: 'Study & School' },
+      score: 5,
+    };
+  }
+
+  // 8. Korean Food / Meals / Eating / Restaurant / Delicious / Hungry / Spicy (score 5)
+  if (
+    /(비빔밥|불고기|김치|라면|삼겹살|치킨|떡볶이|호떡|식당|음식|(?:^|[\s,])밥[을이가은는도]?(?:\s|$|[.,?!])|먹[어고다었으]|드시|맛있|맛없|배고|점심|저녁|아침\s*식사|식사|반찬|요리|매워|맵다|달아요|짜요)/.test(koText) ||
+    /\b(food|eat|eating|ate|meal|delicious|tasty|yummy|hungry|restaurant|lunch|dinner|breakfast|bibimbap|bulgogi|kimchi|ramen|spicy)\b/.test(enLower)
+  ) {
+    return {
+      assetKey: 'meme_puppy_food',
+      symbol: isNeg ? '≠' : isMore ? '>' : '=',
+      caption: { id: 'Makanan & Makan', en: 'Food & Eating' },
+      score: 5,
+    };
+  }
+
+  // 9. Shopping / Store / Market / Fruit / Bag (score 5)
+  //    Image depicts tiger with blue shopping bag & apples/bananas/oranges at a market stall.
+  //    Exclude `몇 분이세요` and apology `사과` ("apologize"); NEVER match bare `berapa`.
+  if (
+    !/몇\s*분이세요/.test(koText) &&
+    !/\bapolog/i.test(enLower) &&
+    (
+      /(얼마예요|얼마입니까|깎아|할인|가게|시장|마트|슈퍼|쇼핑|(?:^|[\s,])사과(?!하|했|해|의|를\s*하|드|합)|바나나|귤|오렌지|과일|봉지|천\s*원|만\s*원|백\s*원|(?:사과|바나나|귤|과일|옷|신발|가방|물건).{0,10}(?:사요|샀어요|살\s*거|사고|사려고))/.test(koText) ||
+      /\b(how much is|discount|grocery|supermarket|shopping|fruit|apple|apples|banana|bananas|tangerine|orange|oranges|shop|store|market)\b/.test(enLower)
+    )
   ) {
     return {
       assetKey: 'meme_shopping_store',
@@ -291,11 +321,10 @@ export function matchMemeScene(ko: string, en: string, idText = ''): MemeSceneMa
     };
   }
 
-  // 9. Transit / Bus / Subway / Taxi / Airport / Plane / Train / Travel (score 5)
+  // 10. Transit / Bus / Subway / Taxi / Airport / Train / Bus Stop / Travel (score 5)
   if (
-    /(버스|지하철|택시|공항|비행기|기차|정류장|호선|갈아타|교통카드|여행|관광|여권|서울역|역에서|타요|내려요)/.test(koText) ||
-    /\b(bus|subway|taxi|airport|airplane|plane|train|station|transfer|travel|trip|commute|bus stop|line \d)\b/.test(enLower) ||
-    /\b(bus|kereta|taksi|bandara|pesawat|stasiun|halte|wisata|perjalanan)\b/.test(idLower)
+    /(버스|지하철|택시|공항|비행기|기차|정류장|호선|갈아타|교통카드|여행|관광|서울역|강남역|시청역|(?:^|[\s,])역(?:이|에|에서)|(?:버스|지하철|택시|기차).{0,10}(?:타|내려|내리))/.test(koText) ||
+    /\b(bus|bus stop|subway|taxi|airport|airplane|plane|train|station|transfer|commute|travel|trip)\b/.test(enLower)
   ) {
     return {
       assetKey: 'meme_puppy_travel',
@@ -305,11 +334,11 @@ export function matchMemeScene(ko: string, en: string, idText = ''): MemeSceneMa
     };
   }
 
-  // 10. Phone / Call / Message / KakaoTalk / Time / Clock / Calendar / Appointment (score 5)
+  // 11. Phone / Call / Text / KakaoTalk / Clock / Time / Schedule / Calendar / Appointment (score 5)
+  //     NEVER match bare `번호`, `number`, `nomor`, or `pesan`.
   if (
-    /(전화|핸드폰|휴대폰|문자|카톡|메시지|연락|번호|몇\s*시|시계|시간|약속|일정|달력|분이에요|시예요)/.test(koText) ||
-    /\b(phone|call|message|text|number|what time|clock|appointment|schedule|calendar|o'clock)\b/.test(enLower) ||
-    /\b(telepon|pesan|nomor|jam berapa|jam|janji|jadwal|kalender)\b/.test(idLower)
+    /(전화|핸드폰|휴대폰|스마트폰|문자|카톡|메시지|연락|통화|전화번호|몇\s*시|시계|약속|일정(?!\s*(?:기준|수준|비율|범위|기간|금액)|하|한|할|함|합|했|해|히)|달력|알람|(?:한|두|세|네|다섯|여섯|일곱|여덟|아홉|열|열한|열두|\d+)\s*시(?:에|예요|이에요|반|\s*\d+분))/.test(koText) ||
+    /\b(phone|cellphone|smartphone|call me|calling|text message|kakaotalk|what time|clock|appointment|schedule|calendar|o'clock)\b/.test(enLower)
   ) {
     return {
       assetKey: 'meme_phone_time',
@@ -319,25 +348,28 @@ export function matchMemeScene(ko: string, en: string, idText = ''): MemeSceneMa
     };
   }
 
-  // 11. Hobbies / K-Drama / Movies / Music / Songs / Sports / Weekend (score 5)
+  // 12. Hobbies & Media: K-Drama / Movies / Music / Songs / Concert / TV / Popcorn ONLY (score 5)
+  //     Image depicts tiger & headphone-puppy on couch with popcorn, TV, and music notes.
+  //     NEVER match `등산`, `운동`, `축구`, `주말`.
   if (
-    /(드라마|영화|노래|음악|운동|수영|등산|사진|게임|취미|콘서트|축구|주말|춤|기타)/.test(koText) ||
-    /\b(drama|movie|film|song|songs|music|exercise|sports|photo|hobby|concert|soccer|weekend)\b/.test(enLower) ||
-    /\b(drama|film|lagu|musik|olahraga|foto|hobi|akhir pekan)\b/.test(idLower)
+    /(드라마|영화|노래|음악|콘서트|공연|가수|케이팝|라디오|유튜브|텔레비전|티비|팝콘|기타|피아노)/.test(koText) ||
+    /\b(drama|dramas|k-?drama|movie|movies|film|song|songs|sing|singing|music|concert|tv|television|popcorn|cinema|k-?pop)\b/.test(enLower)
   ) {
     return {
       assetKey: 'meme_hobby_media',
       symbol: isMore ? '>' : '=',
-      caption: { id: 'Hobi & K-Drama', en: 'Hobbies & Media' },
+      caption: { id: 'Film & Musik', en: 'Movies & Music' },
       score: 5,
     };
   }
 
-  // 12. Sleepy / Tired / Sleep / Exhausted / Rest / Alarm ONLY (score 4)
+  // 13. Sleepy / Tired / Sleeping / Overslept / Fatigue (score 4) — exclude `재우다`
   if (
-    /(피곤|졸려|졸리|자요|자고\s*싶|잤어요|잠이|잠을|알람|늦잠|쉬고\s*싶)/.test(koText) ||
-    /\b(sleepy|sleep|sleeping|tired|exhausted|nap|overslept|alarm)\b/.test(enLower) ||
-    /\b(tidur|mengantuk|ngantuk|lelah|capek|istirahat)\b/.test(idLower)
+    !/재우/.test(koText) &&
+    (
+      /(피곤|졸려|졸리|자요|자고\s*싶|잤어요|잠이|잠을|잠들|늦잠|쉬고\s*싶|피로)/.test(koText) ||
+      /\b(sleepy|asleep|falling asleep|go to sleep|go to bed|tired|exhausted|fatigue|nap|overslept)\b/.test(enLower)
+    )
   ) {
     return {
       assetKey: 'meme_cat_sleepy',
@@ -347,8 +379,21 @@ export function matchMemeScene(ko: string, en: string, idText = ''): MemeSceneMa
     };
   }
 
-  // 6. General negation / refusal (score 3)
-  if (isNeg) {
+  // 14. Not sure / Don't know / Puzzled (score 3)
+  if (
+    /(모르겠|잘\s*몰라|모르는데|글쎄요)/.test(koText) ||
+    /\b(don't know|not sure|no idea|confused)\b/.test(enLower)
+  ) {
+    return {
+      assetKey: 'meme_tiger_confused',
+      symbol: '?',
+      caption: { id: 'Kurang tahu / Bingung (?)', en: 'Not sure / Puzzled (?)' },
+      score: 3,
+    };
+  }
+
+  // 15. Genuine negation / refusal (score 3) — exclude polite set phrases
+  if (isNeg && !POLITE_NON_NEG_RE.test(hay)) {
     return {
       assetKey: 'meme_cat_nope',
       symbol: '≠',
@@ -357,12 +402,11 @@ export function matchMemeScene(ko: string, en: string, idText = ''): MemeSceneMa
     };
   }
 
-  // 7. Questions with no concrete topic above (score 3)
+  // 16. Actual questions ONLY (score 3)
   if (isQ) {
     const isAskingSomeone =
-      /(어디|가요|가세요|와요|오세요|누구|만나|몇\s*시|언제|같이|뭐\s*해)/.test(koText) ||
-      /\b(where|who|when|are you|do you)\b/.test(enLower) ||
-      /\b(di mana|siapa|kapan)\b/.test(idLower);
+      /(씨|어디|가요|가세요|와요|오세요|누구|만나|언제|같이|뭐\s*해)/.test(koText) ||
+      /\b(where are you|where is|who is|when are|what are you doing|are you going)\b/.test(enLower);
     if (isAskingSomeone) {
       return {
         assetKey: 'meme_asking_friend',
@@ -379,11 +423,10 @@ export function matchMemeScene(ko: string, en: string, idText = ''): MemeSceneMa
     };
   }
 
-  // 8. Warm greetings, thanks, love, happiness, congrats (score 3)
+  // 17. Warm greetings, thanks, love, happiness, congrats (score 3)
   if (
-    /(안녕|반가|감사|고마|축하|환영|좋아해요|사랑해|행복|기뻐|기쁘)/.test(koText) ||
-    /\b(hello|hi|nice to meet|thank you|thanks|happy|love|welcome|congrats|congratulations)\b/.test(enLower) ||
-    /\b(halo|senang bertemu|terima kasih|senang|cinta)\b/.test(idLower)
+    /(안녕하|반가|반갑|감사|고마|축하|환영|어서\s*오세요|좋아해요|사랑해|행복|기뻐|기쁘)/.test(koText) ||
+    /\b(hello|nice to meet|thank you|thanks|happy|love|welcome|congrats|congratulations)\b/.test(enLower)
   ) {
     return {
       assetKey: 'meme_puppy_happy',
@@ -393,7 +436,7 @@ export function matchMemeScene(ko: string, en: string, idText = ''): MemeSceneMa
     };
   }
 
-  // 9. Neutral fallback (score 1 — filtered out by quizEngine quality gate so unrelated memes never show)
+  // Fallback: neutral statement (score 1 — filtered out by quizEngine quality gate so unrelated memes never show)
   return {
     assetKey: 'meme_talking_chat',
     symbol: isMore ? '>' : isLess ? '<' : '=',
@@ -471,7 +514,7 @@ function makeSentenceItem(
 }
 
 /** Ensures a Word always has a usable sentence (real `w.ex` or a clean contextual sentence). */
-function sentenceForWord(w: Word): { ko: string; en: string; id: string } {
+function sentenceForWord(w: Word): { ko: string; en: string; id: string } | null {
   if (w.ex?.ko && w.ex.ko.trim().split(/\s+/).length >= 2) {
     return { ko: w.ex.ko, en: w.ex.m.en, id: w.ex.m.id };
   }
@@ -480,13 +523,16 @@ function sentenceForWord(w: Word): { ko: string; en: string; id: string } {
     const last = clean.charCodeAt(clean.length - 1);
     return last >= 0xac00 && last <= 0xd7a3 && (last - 0xac00) % 28 !== 0;
   })();
-  // Verb/adjective ending in 요/다 vs noun
-  if (/(요|다|세요)$/.test(clean)) {
+  // Polite conjugated verb/adjective endings only — skip raw dictionary `-다` verbs (e.g., 등산하다, 재우다)
+  if (/(요|세요)$/.test(clean)) {
     return {
       ko: `지금 정말 ${clean}.`,
       en: `Really ${w.m.en} right now.`,
       id: `Sekarang benar-benar ${w.m.id}.`,
     };
+  }
+  if (/다$/.test(clean)) {
+    return null;
   }
   return {
     ko: `여기에 ${clean}${hasBatchim ? '이' : '가'} 있어요.`,
@@ -520,6 +566,8 @@ export function getHydratedChapterContent(ch: Chapter): HydratedChapterContent {
   const seenNorm = new Set<string>();
   const sentencesA: SentenceItem[] = [];
   const sentencesB: SentenceItem[] = [];
+  const chTitleEnNorm = ch.title.en.trim().toLowerCase();
+  const chTitleIdNorm = ch.title.id.trim().toLowerCase();
 
   const pushUnique = (
     target: SentenceItem[],
@@ -530,7 +578,10 @@ export function getHydratedChapterContent(ch: Chapter): HydratedChapterContent {
     explicitBlocks?: string[],
     explicitExtras?: string[],
   ) => {
-    if (ko.includes('→') || ko.includes('->')) return;
+    if (/[→=]|->/.test(ko)) return;
+    if (/ends in a|ends in |batchim|fill the blank|vocabulary review|at a shop:/i.test(`${en} ${idText}`)) return;
+    if (/[→=]|->/.test(`${en} ${idText}`)) return;
+    if (en.trim().toLowerCase() === chTitleEnNorm || idText.trim().toLowerCase() === chTitleIdNorm) return;
     const norm = normalizeSentence(ko);
     if (!norm || seenNorm.has(norm)) return;
     seenNorm.add(norm);
@@ -561,7 +612,7 @@ export function getHydratedChapterContent(ch: Chapter): HydratedChapterContent {
   for (const w of wordsA) {
     if (sentencesA.length >= 7) break;
     const s = sentenceForWord(w);
-    pushUnique(sentencesA, 'A', s.ko, s.en, s.id);
+    if (s) pushUnique(sentencesA, 'A', s.ko, s.en, s.id);
   }
 
   // --- Group B sentences: fill sentence, build[1], dialogue[1..3], speaks[1], Group B word examples ---
@@ -588,7 +639,7 @@ export function getHydratedChapterContent(ch: Chapter): HydratedChapterContent {
   for (const w of wordsB) {
     if (sentencesB.length >= 7) break;
     const s = sentenceForWord(w);
-    pushUnique(sentencesB, 'B', s.ko, s.en, s.id);
+    if (s) pushUnique(sentencesB, 'B', s.ko, s.en, s.id);
   }
 
   // Guarantee at least 5 sentences in each group even for minimal chapters

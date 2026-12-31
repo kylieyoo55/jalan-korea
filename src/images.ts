@@ -28,6 +28,7 @@ export const IMG = {
   meme_work_factory: { src: require('../assets/img/meme_work_factory.jpg'), ar: 1.3333 },
   meme_hobby_media: { src: require('../assets/img/meme_hobby_media.jpg'), ar: 1.3333 },
   meme_phone_time: { src: require('../assets/img/meme_phone_time.jpg'), ar: 1.3333 },
+  meme_bank_money: { src: require('../assets/img/meme_bank_money.jpg'), ar: 1.3333 },
 
   // Momoring Chinese Panda faces (used alongside Tiger face in chapter dialogues)
   panda_study: { src: require('../assets/img/study_zh.png'), ar: 1.1973 },
