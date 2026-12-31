@@ -402,14 +402,31 @@ function buildPrioritizedMemeBag(sentences: SentenceItem[], nl: NL): QuizQuestio
   return matched.map((s) => buildMemeSentence(s, nl));
 }
 
-/* ---------- No-Adjacent-Same-Type Ordering (Shuffle Bag Scheduler) ---------- */
+function questionNormKo(q: QuizQuestion): string {
+  switch (q.type) {
+    case 'vocab_picture':
+    case 'vocab_choice':
+      return normalizeSentence((q.payload as VocabChoicePayload).ko);
+    case 'translation_blank':
+      return normalizeSentence((q.payload as TranslationBlankPayload).sentenceKo);
+    case 'listen_blank':
+      return normalizeSentence((q.payload as ListenBlankPayload).fullKo);
+    case 'sentence_choice':
+      return normalizeSentence((q.payload as SentenceChoicePayload).correctKo);
+    case 'meme_sentence':
+      return normalizeSentence((q.payload as MemeSentencePayload).fullKo);
+    case 'matching_pairs':
+      return '';
+  }
+}
 
 /**
  * Arranges selected questions so that:
  * 1. No two consecutive questions have the same `ExerciseType` (whenever mathematically possible).
- * 2. Any `matching_pairs` question is placed at the very end as the session wrap-up.
- * 3. `meme_sentence` questions are spaced into the middle as dopamine breaks.
- * 4. Alternating voice indices are assigned to every question.
+ * 2. Avoids placing the same `itemId` or normalized Korean text back-to-back.
+ * 3. Any `matching_pairs` question is placed at the very end as the session wrap-up.
+ * 4. `meme_sentence` questions are spaced into the middle as dopamine breaks.
+ * 5. Alternating voice indices are assigned to every question.
  */
 export function orderWithoutAdjacentRepeats(selected: QuizQuestion[]): QuizQuestion[] {
   const matchItems = selected.filter((q) => q.type === 'matching_pairs');
@@ -425,6 +442,13 @@ export function orderWithoutAdjacentRepeats(selected: QuizQuestion[]): QuizQuest
 
   const ordered: QuizQuestion[] = [];
   let prevType: ExerciseType | null = null;
+  let prevItemId: string | null = null;
+  let prevKoNorm = '';
+
+  const isDiffItem = (q: QuizQuestion) => {
+    const ko = questionNormKo(q);
+    return q.itemId !== prevItemId && (!ko || ko !== prevKoNorm);
+  };
 
   while (ordered.length < pool.length) {
     const entries = [...byType.entries()]
@@ -432,16 +456,34 @@ export function orderWithoutAdjacentRepeats(selected: QuizQuestion[]): QuizQuest
       .sort((a, b) => b[1].length - a[1].length);
     if (entries.length === 0) break;
 
-    // Prefer a type different from prevType; avoid starting at index 0 with meme_sentence when other types exist
-    let pick = entries.find(
-      ([type]) => type !== prevType && !(ordered.length === 0 && type === 'meme_sentence' && entries.length > 1),
+    let pickEntry = entries.find(
+      ([type, arr]) =>
+        type !== prevType &&
+        !(ordered.length === 0 && type === 'meme_sentence' && entries.length > 1) &&
+        arr.some(isDiffItem),
     );
-    if (!pick) pick = entries.find(([type]) => type !== prevType);
-    if (!pick) pick = entries[0];
+    let qIdx = pickEntry ? pickEntry[1].findIndex(isDiffItem) : -1;
 
-    const nextQ = pick[1].shift()!;
+    if (!pickEntry) {
+      pickEntry = entries.find(([type, arr]) => type !== prevType && arr.some(isDiffItem));
+      qIdx = pickEntry ? pickEntry[1].findIndex(isDiffItem) : -1;
+    }
+    if (!pickEntry) {
+      pickEntry = entries.find(
+        ([type]) => type !== prevType && !(ordered.length === 0 && type === 'meme_sentence' && entries.length > 1),
+      );
+      qIdx = 0;
+    }
+    if (!pickEntry) {
+      pickEntry = entries.find(([type]) => type !== prevType) ?? entries[0];
+      qIdx = 0;
+    }
+
+    const [nextQ] = pickEntry[1].splice(qIdx < 0 ? 0 : qIdx, 1);
     ordered.push(nextQ);
     prevType = nextQ.type;
+    prevItemId = nextQ.itemId;
+    prevKoNorm = questionNormKo(nextQ);
   }
 
   // Append matching_pairs at the end of the session (check boundary against previous item)
@@ -454,10 +496,11 @@ export function orderWithoutAdjacentRepeats(selected: QuizQuestion[]): QuizQuest
 export interface BuildSessionArgs {
   ch: Chapter;
   prevCh?: Chapter | null;
+  prevCh2?: Chapter | null;
   nodeIndex: number; // 0..5
   sessionIndex: number; // 0 or 1
   nl: NL;
-  /** Signatures already used in earlier sessions of this same node (NEVER re-issued!) */
+  /** Signatures already used across the chapter (or recent node replay) — NEVER re-issued! */
   usedInNode: Set<string>;
 }
 
@@ -471,18 +514,19 @@ export interface BuiltNodeSession {
 }
 
 /**
- * Builds a single 4-minute session (6–10 questions) for any of the 6 chapter nodes.
+ * Builds a single 4-minute session (5–9 questions) for any of the 6 chapter nodes.
  * Strictly enforces:
- * - Zero duplicate signatures across sessions within the same node (`usedInNode`)
- * - 1 Grammar Mini Card at the start of `learn_a` and `learn_b`
- * - 20% previous chapter words/sentences mixed into `review`
- * - 1–2 `meme_sentence` dopamine breaks per session
- * - 5-pair `matching_pairs` wrap-up
+ * - Zero duplicate signatures across sessions & nodes (`usedInNode` carries chapter-wide seen signatures)
+ * - Unique `itemId` and normalized Korean text within each session whenever pool permits
+ * - 1 Grammar Mini Card at the start of `learn_a` and `learn_b` (Session 1/2 only)
+ * - 20%+ previous chapter words/sentences mixed into `review` (and clean overflow for thin chapters)
+ * - Distinct 5-pair `matching_pairs` wrap-ups (no identical 5-word set repeated across nodes)
  * - No two consecutive exercises share the same ExerciseType
  */
 export function buildNodeSession({
   ch,
   prevCh,
+  prevCh2,
   nodeIndex,
   sessionIndex,
   nl,
@@ -491,41 +535,124 @@ export function buildNodeSession({
   const node = CHAPTER_NODES[Math.max(0, Math.min(CHAPTER_NODES.length - 1, nodeIndex))];
   const content = getHydratedChapterContent(ch);
   const prevContent = prevCh && prevCh.num >= 3 ? getHydratedChapterContent(prevCh) : null;
+  const prevContent2 = prevCh2 && prevCh2.num >= 3 ? getHydratedChapterContent(prevCh2) : null;
 
   const allChapterWords = [...content.wordsA, ...content.wordsB];
   const allChapterSentences = [...content.sentencesA, ...content.sentencesB];
-  const allSearchSentences = prevContent
-    ? [...allChapterSentences, ...prevContent.sentencesA, ...prevContent.sentencesB]
-    : allChapterSentences;
-  const allSearchWords = prevContent ? [...allChapterWords, ...prevContent.wordsA, ...prevContent.wordsB] : allChapterWords;
+  const prevWords = prevContent ? [...prevContent.wordsA, ...prevContent.wordsB] : [];
+  const prevSents = prevContent ? [...prevContent.sentencesA, ...prevContent.sentencesB] : [];
+  const prev2Words = prevContent2 ? [...prevContent2.wordsA, ...prevContent2.wordsB] : [];
+  const prev2Sents = prevContent2 ? [...prevContent2.sentencesA, ...prevContent2.sentencesB] : [];
+
+  const allSearchSentences = [
+    ...allChapterSentences,
+    ...prevSents,
+    ...prev2Sents,
+  ];
+  const allSearchWords = [
+    ...allChapterWords,
+    ...prevWords,
+    ...prev2Words,
+  ];
 
   const chosen: QuizQuestion[] = [];
   const pickedSigs = new Set<string>(usedInNode);
+  const pickedItemsInSession = new Set<string>();
+  const pickedKoInSession = new Set<string>();
 
-  /** Shuffle-bag draw: picks up to `count` unused questions from `candidates`, strictly skipping any signature in `pickedSigs`. */
-  const drawFromBag = (candidates: QuizQuestion[], count: number): number => {
+  const tryPick = (q: QuizQuestion, allowSameItem: boolean): boolean => {
+    if (pickedSigs.has(q.signature)) return false;
+    const koNorm = questionNormKo(q);
+    if (!allowSameItem) {
+      if (pickedItemsInSession.has(q.itemId)) return false;
+      if (koNorm !== '' && pickedKoInSession.has(koNorm)) return false;
+    }
+    pickedSigs.add(q.signature);
+    pickedItemsInSession.add(q.itemId);
+    if (koNorm !== '') pickedKoInSession.add(koNorm);
+    chosen.push(q);
+    return true;
+  };
+
+  /** Shuffle-bag draw: picks up to `count` unused questions, skipping seen signatures and (by default) duplicate items/text in-session. */
+  const drawFromBag = (candidates: QuizQuestion[], count: number, allowSameItem = false): number => {
     let added = 0;
     for (const q of shuffle(candidates)) {
       if (added >= count) break;
-      if (pickedSigs.has(q.signature)) continue;
-      pickedSigs.add(q.signature);
-      chosen.push(q);
-      added++;
+      if (tryPick(q, allowSameItem)) added++;
     }
     return added;
   };
 
   /** Priority-ordered draw (used for meme_sentence so strongest semantic matches are picked first). */
-  const drawOrderedFromBag = (candidates: QuizQuestion[], count: number): number => {
+  const drawOrderedFromBag = (candidates: QuizQuestion[], count: number, allowSameItem = false): number => {
     let added = 0;
     for (const q of candidates) {
       if (added >= count) break;
-      if (pickedSigs.has(q.signature)) continue;
-      pickedSigs.add(q.signature);
-      chosen.push(q);
-      added++;
+      if (tryPick(q, allowSameItem)) added++;
     }
     return added;
+  };
+
+  // Build prior-chapter pools once (for `review` 20%+ mixing and clean non-repeating overflow)
+  const buildPoolsFor = (words: Word[], sents: SentenceItem[], idxOffset: number) => {
+    const vocBag = [
+      ...words.map((w, idx) => buildVocabChoice(w, idx % 2 === 0 ? 'picture' : 'audio', nl, allSearchWords, idx + idxOffset)),
+      ...words.map((w, idx) => buildVocabChoice(w, idx % 2 === 0 ? 'audio' : 'picture', nl, allSearchWords, idx + idxOffset + 1)),
+    ];
+    const sentBag = [
+      ...sents.map((s) => buildTranslationBlank(s, nl, allSearchSentences)),
+      ...sents.map((s) => buildSentenceChoice(s, nl, allSearchSentences)),
+      ...sents.map((s) => buildListenBlank(s, nl, false)),
+      ...buildPrioritizedMemeBag(sents, nl),
+    ];
+    return { vocBag, sentBag };
+  };
+
+  const prev1Pools = prevContent ? buildPoolsFor(prevWords, prevSents, 10) : { vocBag: [], sentBag: [] };
+  const prev2Pools = prevContent2 ? buildPoolsFor(prev2Words, prev2Sents, 20) : { vocBag: [], sentBag: [] };
+  const prevVocBag = [...prev1Pools.vocBag, ...prev2Pools.vocBag];
+  const prevSentBag = [...prev1Pools.sentBag, ...prev2Pools.sentBag];
+  const prevAllPool = [...prevSentBag, ...prevVocBag];
+
+  const drawBalanced = (candidates: QuizQuestion[], count: number, maxPerType: number, allowSameItem: boolean): number => {
+    const typeCounts = new Map<ExerciseType, number>();
+    for (const q of chosen) typeCounts.set(q.type, (typeCounts.get(q.type) ?? 0) + 1);
+    let added = 0;
+    for (const q of shuffle(candidates)) {
+      if (added >= count) break;
+      const curCount = typeCounts.get(q.type) ?? 0;
+      if (curCount >= maxPerType) continue;
+      if (tryPick(q, allowSameItem)) {
+        typeCounts.set(q.type, curCount + 1);
+        added++;
+      }
+    }
+    return added;
+  };
+
+  const cap = (targetCore: number, n: number) => Math.max(0, Math.min(n, targetCore - chosen.length));
+
+  const topUp = (targetCore: number, primaryPools: QuizQuestion[], overflowPools: QuizQuestion[]) => {
+    const maxPerType = Math.ceil(targetCore / 2);
+    if (chosen.length < targetCore) {
+      drawBalanced(primaryPools, targetCore - chosen.length, maxPerType, false);
+    }
+    if (chosen.length < targetCore && overflowPools.length > 0) {
+      drawBalanced(overflowPools, targetCore - chosen.length, maxPerType, false);
+    }
+    if (chosen.length < targetCore) {
+      drawBalanced(primaryPools, targetCore - chosen.length, targetCore, false);
+    }
+    if (chosen.length < targetCore && overflowPools.length > 0) {
+      drawBalanced(overflowPools, targetCore - chosen.length, targetCore, false);
+    }
+    if (chosen.length < targetCore) {
+      drawBalanced([...primaryPools, ...overflowPools], targetCore - chosen.length, maxPerType, true);
+    }
+    if (chosen.length < targetCore) {
+      drawFromBag([...primaryPools, ...overflowPools], targetCore - chosen.length, true);
+    }
   };
 
   let grammarCard: GrammarCard | undefined;
@@ -533,7 +660,7 @@ export function buildNodeSession({
 
   switch (node.type) {
     case 'learn_a': {
-      // Grammar Mini Card A (shown once on Session 1/2 only) + Group A words & sentences (7 questions: 6 core + 1 matching_pairs)
+      // Grammar Mini Card A (shown once on Session 1/2 only)
       grammarCard = sessionIndex === 0 ? content.grammarA : undefined;
       const wA = content.wordsA;
       const sA = content.sentencesA;
@@ -544,32 +671,32 @@ export function buildNodeSession({
       const listenBag = sA.map((s) => buildListenBlank(s, nl, true));
       const sentChoiceBag = sA.map((s) => buildSentenceChoice(s, nl, allSearchSentences));
       const memeBag = buildPrioritizedMemeBag(sA, nl);
+      const fallbackA = [...picBag, ...vocBag, ...transBag, ...listenBag, ...sentChoiceBag, ...memeBag];
 
       if (sessionIndex === 0) {
+        // S1: 6 core Qs, NO matching
         drawFromBag(picBag, 2);
         drawFromBag(vocBag, 1);
         drawFromBag(listenBag, 1);
         drawFromBag(transBag, 1);
         drawOrderedFromBag(memeBag, 1);
+        topUp(6, fallbackA, prevAllPool);
       } else {
-        // Session 2 shifts exercise types on Group A so content is reinforced without any duplicate signatures
-        drawFromBag(transBag, 2);
-        drawFromBag(sentChoiceBag, 2);
+        // S2: 6 core Qs + 1 matching_pairs = 7 Qs
+        drawFromBag(picBag, 1);
+        drawFromBag(vocBag, 1);
+        drawFromBag(transBag, 1);
+        drawFromBag(sentChoiceBag, 1);
         drawFromBag(listenBag, 1);
         drawOrderedFromBag(memeBag, 1);
+        topUp(6, fallbackA, prevAllPool);
+        drawFromBag([buildMatchingPairs(wA.length >= 5 ? wA : allChapterWords, nl, 'learn_a_s1')], 1, true);
       }
-
-      // Top up to 6 core questions from remaining unused Group A bag if needed
-      const fallbackA = [...picBag, ...vocBag, ...transBag, ...listenBag, ...sentChoiceBag];
-      if (chosen.length < 6) drawFromBag(fallbackA, 6 - chosen.length);
-
-      // End with 5-pair matching wrap-up
-      drawFromBag([buildMatchingPairs(wA.length >= 5 ? wA : allChapterWords, nl, `learn_a_s${sessionIndex}`)], 1);
       break;
     }
 
     case 'practice_a': {
-      // Group A intensive drill (8 questions: listen_blank, translation_blank, sentence_choice, 1–2 meme_sentence)
+      // Group A intensive drill (Ch.4+: S1 8 Qs, S2 7+1 matching; Ch.3: S1 6 Qs, S2 6+1 matching)
       const wA = content.wordsA;
       const sA = content.sentencesA;
 
@@ -579,28 +706,35 @@ export function buildNodeSession({
       const memeBag = buildPrioritizedMemeBag(sA, nl);
       const vocBag = wA.map((w, idx) => buildVocabChoice(w, 'audio', nl, allSearchWords, idx));
       const picBag = wA.map((w, idx) => buildVocabChoice(w, 'picture', nl, allSearchWords, idx + 2));
+      const fallbackPA = [...listenBag, ...transBag, ...sentChoiceBag, ...vocBag, ...picBag, ...memeBag];
+
+      const targetCore = prevContent ? (sessionIndex === 0 ? 8 : 7) : 6;
 
       if (sessionIndex === 0) {
-        drawFromBag(listenBag, 2);
-        drawFromBag(transBag, 2);
-        drawOrderedFromBag(memeBag, 2);
-        drawFromBag(sentChoiceBag, 1);
-        drawFromBag(vocBag, 1);
+        drawFromBag(listenBag, cap(targetCore, 2));
+        drawFromBag(transBag, cap(targetCore, prevContent ? 2 : 1));
+        drawOrderedFromBag(memeBag, cap(targetCore, 1));
+        drawFromBag(sentChoiceBag, cap(targetCore, 1));
+        drawFromBag(vocBag, cap(targetCore, 1));
+        drawFromBag(picBag, cap(targetCore, 1));
+        topUp(targetCore, fallbackPA, prevAllPool);
       } else {
-        drawFromBag(transBag, 2);
-        drawFromBag(listenBag, 2);
-        drawFromBag(sentChoiceBag, 2);
-        drawOrderedFromBag(memeBag, 1);
-        drawFromBag([buildMatchingPairs(wA.length >= 5 ? wA : allChapterWords, nl, `practice_a_s${sessionIndex}`)], 1);
+        drawFromBag(transBag, cap(targetCore, 2));
+        drawFromBag(listenBag, cap(targetCore, prevContent ? 2 : 1));
+        drawFromBag(sentChoiceBag, cap(targetCore, 1));
+        drawOrderedFromBag(memeBag, cap(targetCore, 1));
+        drawFromBag(vocBag, cap(targetCore, 1));
+        topUp(targetCore, fallbackPA, prevAllPool);
+        const mixWordsPA = prevContent
+          ? [...shuffle(wA).slice(0, 3), ...shuffle(prevWords).slice(0, 2)]
+          : [...shuffle(wA).slice(0, 3), ...shuffle(content.wordsB).slice(0, 2)];
+        drawFromBag([buildMatchingPairs(mixWordsPA, nl, 'practice_a_s1')], 1, true);
       }
-
-      const fallbackPA = [...listenBag, ...transBag, ...sentChoiceBag, ...vocBag, ...picBag, ...memeBag];
-      if (chosen.length < 8) drawFromBag(fallbackPA, 8 - chosen.length);
       break;
     }
 
     case 'learn_b': {
-      // Grammar Mini Card B (shown once on Session 1/2 only) + Group B words & sentences (7 questions)
+      // Grammar Mini Card B (shown once on Session 1/2 only)
       grammarCard = sessionIndex === 0 ? content.grammarB : undefined;
       const wB = content.wordsB;
       const sB = content.sentencesB;
@@ -611,29 +745,32 @@ export function buildNodeSession({
       const listenBag = sB.map((s) => buildListenBlank(s, nl, true));
       const sentChoiceBag = sB.map((s) => buildSentenceChoice(s, nl, allSearchSentences));
       const memeBag = buildPrioritizedMemeBag(sB, nl);
+      const fallbackB = [...picBag, ...vocBag, ...transBag, ...listenBag, ...sentChoiceBag, ...memeBag];
 
       if (sessionIndex === 0) {
+        // S1: 6 core Qs, NO matching
         drawFromBag(picBag, 2);
         drawFromBag(vocBag, 1);
         drawFromBag(listenBag, 1);
         drawFromBag(transBag, 1);
         drawOrderedFromBag(memeBag, 1);
+        topUp(6, fallbackB, prevAllPool);
       } else {
-        drawFromBag(transBag, 2);
-        drawFromBag(sentChoiceBag, 2);
+        // S2: 6 core Qs + 1 matching_pairs = 7 Qs
+        drawFromBag(picBag, 1);
+        drawFromBag(vocBag, 1);
+        drawFromBag(transBag, 1);
+        drawFromBag(sentChoiceBag, 1);
         drawFromBag(listenBag, 1);
         drawOrderedFromBag(memeBag, 1);
+        topUp(6, fallbackB, prevAllPool);
+        drawFromBag([buildMatchingPairs(wB.length >= 5 ? wB : allChapterWords, nl, 'learn_b_s1')], 1, true);
       }
-
-      const fallbackB = [...picBag, ...vocBag, ...transBag, ...listenBag, ...sentChoiceBag];
-      if (chosen.length < 6) drawFromBag(fallbackB, 6 - chosen.length);
-
-      drawFromBag([buildMatchingPairs(wB.length >= 5 ? wB : allChapterWords, nl, `learn_b_s${sessionIndex}`)], 1);
       break;
     }
 
     case 'practice_b': {
-      // Higher-difficulty Group B drill (8 questions, romanization OFF by default in listen_blank, includes 5-pair matching)
+      // Higher-difficulty Group B drill (romanization OFF by default in listen_blank)
       const wB = content.wordsB;
       const sB = content.sentencesB;
 
@@ -643,53 +780,66 @@ export function buildNodeSession({
       const memeBag = buildPrioritizedMemeBag(sB, nl);
       const vocBag = wB.map((w, idx) => buildVocabChoice(w, 'audio', nl, allSearchWords, idx + 5));
       const picBag = wB.map((w, idx) => buildVocabChoice(w, 'picture', nl, allSearchWords, idx + 7));
-
-      drawFromBag(listenBag, 2);
-      drawFromBag(transBag, 2);
-      drawFromBag(sentChoiceBag, 2);
-      drawOrderedFromBag(memeBag, 1);
-      drawFromBag([buildMatchingPairs(wB.length >= 5 ? wB : allChapterWords, nl, `practice_b_s${sessionIndex}`)], 1);
-
       const fallbackPB = [...listenBag, ...transBag, ...sentChoiceBag, ...vocBag, ...picBag, ...memeBag];
-      if (chosen.length < 8) drawFromBag(fallbackPB, 8 - chosen.length);
+
+      const targetCore = prevContent ? (sessionIndex === 0 ? 8 : 7) : 6;
+
+      if (sessionIndex === 0) {
+        drawFromBag(listenBag, cap(targetCore, 2));
+        drawFromBag(transBag, cap(targetCore, prevContent ? 2 : 1));
+        drawOrderedFromBag(memeBag, cap(targetCore, 1));
+        drawFromBag(sentChoiceBag, cap(targetCore, 1));
+        drawFromBag(vocBag, cap(targetCore, 1));
+        drawFromBag(picBag, cap(targetCore, 1));
+        topUp(targetCore, fallbackPB, prevAllPool);
+      } else {
+        drawFromBag(transBag, cap(targetCore, 2));
+        drawFromBag(listenBag, cap(targetCore, prevContent ? 2 : 1));
+        drawFromBag(sentChoiceBag, cap(targetCore, 1));
+        drawOrderedFromBag(memeBag, cap(targetCore, 1));
+        drawFromBag(vocBag, cap(targetCore, 1));
+        topUp(targetCore, fallbackPB, prevAllPool);
+        const mixWordsPB = [...shuffle(wB).slice(0, 3), ...shuffle(content.wordsA).slice(0, 2)];
+        drawFromBag([buildMatchingPairs(mixWordsPB, nl, 'practice_b_s1')], 1, true);
+      }
       break;
     }
 
     case 'review': {
-      // Full chapter (A + B) + 20% previous chapter words/sentences mixed review (9 questions: 7 current + 2 prior-chapter = ~22%)
+      // Full chapter (A + B) + 20%+ previous chapter words/sentences mixed review
       const curListen = allChapterSentences.map((s) => buildListenBlank(s, nl, false));
       const curTrans = allChapterSentences.map((s) => buildTranslationBlank(s, nl, allSearchSentences));
       const curSentChoice = allChapterSentences.map((s) => buildSentenceChoice(s, nl, allSearchSentences));
       const curMeme = buildPrioritizedMemeBag(allChapterSentences, nl);
-      const curVoc = allChapterWords.map((w, idx) => buildVocabChoice(w, idx % 2 === 0 ? 'audio' : 'picture', nl, allSearchWords, idx));
+      const curVoc = [
+        ...allChapterWords.map((w, idx) => buildVocabChoice(w, 'audio', nl, allSearchWords, idx)),
+        ...allChapterWords.map((w, idx) => buildVocabChoice(w, 'picture', nl, allSearchWords, idx + 1)),
+      ];
+      const fallbackRev = [...curVoc, ...curListen, ...curTrans, ...curSentChoice, ...curMeme];
 
-      // 20% (2 out of 9–10 questions) drawn strictly from the previous chapter when available
+      const targetCore = prevContent ? 8 : 5;
+
+      // 33% (3 out of 9 questions) drawn from prior chapter(s) when available (exceeds 20% target)
       if (prevContent) {
-        const prevWords = [...prevContent.wordsA, ...prevContent.wordsB];
-        const prevSents = [...prevContent.sentencesA, ...prevContent.sentencesB];
-        const prevVocBag = prevWords.map((w, idx) => buildVocabChoice(w, idx % 2 === 0 ? 'picture' : 'audio', nl, allSearchWords, idx));
-        const prevSentBag = [
-          ...prevSents.map((s) => buildTranslationBlank(s, nl, allSearchSentences)),
-          ...prevSents.map((s) => buildSentenceChoice(s, nl, allSearchSentences)),
-          ...prevSents.map((s) => buildListenBlank(s, nl, false)),
-        ];
         drawFromBag(prevVocBag, 1);
-        drawFromBag(prevSentBag, 1);
+        drawFromBag(prevSentBag, 2);
       }
 
-      drawFromBag(curListen, 2);
-      drawFromBag(curTrans, 2);
-      drawFromBag(curSentChoice, 1);
-      drawOrderedFromBag(curMeme, 1);
+      drawFromBag(curListen, cap(targetCore, 1));
+      drawFromBag(curTrans, cap(targetCore, 1));
+      drawFromBag(curSentChoice, cap(targetCore, 1));
+      drawOrderedFromBag(curMeme, cap(targetCore, 1));
+      drawFromBag(curVoc, cap(targetCore, 1));
 
-      const fallbackRev = [...curVoc, ...curListen, ...curTrans, ...curSentChoice, ...curMeme];
-      if (chosen.length < 8) drawFromBag(fallbackRev, 8 - chosen.length);
+      topUp(targetCore, fallbackRev, prevAllPool);
 
-      // 5-pair mix (4 current chapter + 1 previous chapter word if available)
+      // Distinct 5-pair matching wrap-ups for S1 vs S2
       const mixPairWords = prevContent
-        ? [...shuffle(allChapterWords).slice(0, 4), ...shuffle([...prevContent.wordsA, ...prevContent.wordsB]).slice(0, 1)]
+        ? sessionIndex === 0
+          ? [...shuffle(content.wordsA).slice(0, 3), ...shuffle(prevWords).slice(0, 2)]
+          : [...shuffle(content.wordsB).slice(0, 3), ...shuffle(prev2Words.length ? prev2Words : prevWords).slice(0, 2)]
         : allChapterWords;
-      drawFromBag([buildMatchingPairs(mixPairWords, nl, `review_s${sessionIndex}`)], 1);
+      drawFromBag([buildMatchingPairs(mixPairWords, nl, `review_s${sessionIndex}`)], 1, true);
       break;
     }
 
@@ -701,12 +851,21 @@ export function buildNodeSession({
       const transBag = allSents.map((s) => buildTranslationBlank(s, nl, allSearchSentences));
       const sentChoiceBag = allSents.map((s) => buildSentenceChoice(s, nl, allSearchSentences));
       const memeBag = buildPrioritizedMemeBag(allSents, nl);
+      const curVoc = [
+        ...allChapterWords.map((w, idx) => buildVocabChoice(w, 'audio', nl, allSearchWords, idx)),
+        ...allChapterWords.map((w, idx) => buildVocabChoice(w, 'picture', nl, allSearchWords, idx + 1)),
+      ];
 
       drawFromBag(listenBag, 1);
       drawFromBag(transBag, 1);
       drawFromBag(sentChoiceBag, 1);
       drawOrderedFromBag(memeBag, 1);
-      drawFromBag([buildMatchingPairs(allChapterWords, nl, `story_s${sessionIndex}`)], 1);
+      topUp(4, [...curVoc, ...listenBag, ...transBag, ...sentChoiceBag, ...memeBag], prevAllPool);
+
+      const storyPairWords = prevContent
+        ? [...shuffle(content.wordsA).slice(0, 2), ...shuffle(content.wordsB).slice(0, 2), ...shuffle(prevWords).slice(0, 1)]
+        : allChapterWords;
+      drawFromBag([buildMatchingPairs(storyPairWords, nl, `story_s${sessionIndex}`)], 1, true);
       break;
     }
   }

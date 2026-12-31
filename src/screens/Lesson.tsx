@@ -611,7 +611,15 @@ export function LessonScreen({ track, chapter, step, session }: { track: Track; 
   }
   // Chapters 3–150: Upgraded 6-Node Multi-Session Zero-Duplication Quiz Engine
   if (chapter >= 3) {
-    return <NodeLessonPlayer track={track} chapter={chapter} nodeIndex={step} session={session} />;
+    return (
+      <NodeLessonPlayer
+        key={`${track}-${chapter}-${step}-${session ?? 'auto'}`}
+        track={track}
+        chapter={chapter}
+        nodeIndex={step}
+        session={session}
+      />
+    );
   }
   return <StandardLessonScreen track={track} chapter={chapter} step={step} />;
 }

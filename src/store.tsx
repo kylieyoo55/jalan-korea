@@ -360,12 +360,13 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       const chMap = { ...(prev.nodeProgress[key] ?? {}) };
       const cur: NodeProgressEntry = chMap[nodeIdx] ?? { completedSessions: 0, usedSignatures: [] };
       const nextCompleted = Math.min(totalSessions, cur.completedSessions + 1);
-      // Merge used signatures so subsequent sessions in the same node NEVER repeat questions;
-      // if user replays after finishing all sessions of the node, keep only the latest session's sigs to prevent exhaustion.
+      // Merge used signatures so subsequent sessions & nodes in the same chapter NEVER repeat questions;
+      // only trim back to the latest session's sigs once the ENTIRE chapter (all 6 nodes) is already completed.
+      const chapterAlreadyDone = (prev.chapterSteps[key] ?? 0) >= 6;
       const mergedSigs =
-        cur.completedSessions >= totalSessions
+        chapterAlreadyDone && cur.completedSessions >= totalSessions
           ? usedSigs.slice(0, 24)
-          : Array.from(new Set([...cur.usedSignatures, ...usedSigs])).slice(0, 48);
+          : Array.from(new Set([...cur.usedSignatures, ...usedSigs])).slice(-48);
 
       chMap[nodeIdx] = {
         completedSessions: nextCompleted,

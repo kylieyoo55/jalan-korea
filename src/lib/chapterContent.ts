@@ -610,7 +610,6 @@ export function getHydratedChapterContent(ch: Chapter): HydratedChapterContent {
     pushUnique(sentencesA, 'A', ch.speaks[0].ko, ch.speaks[0].m.en, ch.speaks[0].m.id);
   }
   for (const w of wordsA) {
-    if (sentencesA.length >= 7) break;
     const s = sentenceForWord(w);
     if (s) pushUnique(sentencesA, 'A', s.ko, s.en, s.id);
   }
@@ -630,26 +629,44 @@ export function getHydratedChapterContent(ch: Chapter): HydratedChapterContent {
     );
   }
   for (const line of ch.dialogue.slice(1)) {
-    if (sentencesB.length >= 5) break;
     pushUnique(sentencesB, 'B', line.ko, line.m.en, line.m.id);
   }
   if (ch.speaks[1]) {
     pushUnique(sentencesB, 'B', ch.speaks[1].ko, ch.speaks[1].m.en, ch.speaks[1].m.id);
   }
   for (const w of wordsB) {
-    if (sentencesB.length >= 7) break;
     const s = sentenceForWord(w);
     if (s) pushUnique(sentencesB, 'B', s.ko, s.en, s.id);
   }
 
-  // Guarantee at least 5 sentences in each group even for minimal chapters
-  for (const w of wordsA) {
+  // Rebalance trailing Group B items into Group A when Group A is thin (< 6)
+  // while keeping existing `sa_0..` order intact for saved signatures
+  while (sentencesA.length < 6 && sentencesB.length > sentencesA.length + 1) {
+    const moved = sentencesB.pop();
+    if (!moved) break;
+    sentencesA.push({
+      ...moved,
+      group: 'A',
+      id: `${ch.track}_c${ch.num}_sa_${sentencesA.length}`,
+    });
+  }
+
+  const copulaFor = (ko: string) => {
+    const clean = ko.replace(/[.?!~]+$/, '');
+    const last = clean.charCodeAt(clean.length - 1);
+    return last >= 0xac00 && last <= 0xd7a3 && (last - 0xac00) % 28 !== 0 ? '이에요' : '예요';
+  };
+
+  // Guarantee at least 5 sentences in each group without wrapping raw dictionary `-다` verbs
+  for (const w of [...wordsA, ...wordsB]) {
     if (sentencesA.length >= 5) break;
-    const fallbackKo = `이것은 ${w.ko}예요.`;
+    if (/다$/.test(w.ko.replace(/[.?!~]+$/, ''))) continue;
+    const fallbackKo = `이것은 ${w.ko}${copulaFor(w.ko)}.`;
     pushUnique(sentencesA, 'A', fallbackKo, `This is ${w.m.en}.`, `Ini adalah ${w.m.id}.`);
   }
-  for (const w of wordsB) {
+  for (const w of [...wordsB, ...wordsA]) {
     if (sentencesB.length >= 5) break;
+    if (/다$/.test(w.ko.replace(/[.?!~]+$/, ''))) continue;
     const fallbackKo = `저는 ${w.ko} 좋아해요.`;
     pushUnique(sentencesB, 'B', fallbackKo, `I like ${w.m.en}.`, `Saya suka ${w.m.id}.`);
   }

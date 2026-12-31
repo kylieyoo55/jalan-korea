@@ -1220,6 +1220,7 @@ export function NodeLessonPlayer({
 
   const ch = useMemo(() => getChapter(track, chapter), [track, chapter]);
   const prevCh = useMemo(() => (chapter > 3 ? getChapter(track, chapter - 1) : null), [track, chapter]);
+  const prevCh2 = useMemo(() => (chapter > 4 ? getChapter(track, chapter - 2) : null), [track, chapter]);
   const nodeSpec = CHAPTER_NODES[Math.max(0, Math.min(CHAPTER_NODES.length - 1, nodeIndex))];
 
   const chKey = `${track}:${chapter}`;
@@ -1231,16 +1232,25 @@ export function NodeLessonPlayer({
   }, [session, storedNode?.completedSessions, nodeSpec.sessions]);
 
   const builtSession = useMemo(() => {
-    const usedInNode = new Set<string>(
-      (storedNode?.completedSessions ?? 0) >= nodeSpec.sessions ? [] : (storedNode?.usedSignatures ?? []),
-    );
+    const usedInChapter = new Set<string>();
+    if ((storedNode?.completedSessions ?? 0) >= nodeSpec.sessions) {
+      // Replaying an already-completed node: keep this node's recent signatures so replays stay fresh
+      for (const sig of storedNode?.usedSignatures ?? []) usedInChapter.add(sig);
+    } else {
+      // Normal progression: union signatures across ALL nodes in the chapter so nothing repeats cross-node
+      const chMap = s.nodeProgress[chKey] ?? {};
+      for (const entry of Object.values(chMap)) {
+        for (const sig of entry?.usedSignatures ?? []) usedInChapter.add(sig);
+      }
+    }
     return buildNodeSession({
       ch,
       prevCh,
+      prevCh2,
       nodeIndex,
       sessionIndex: resolvedSessionIndex,
       nl,
-      usedInNode,
+      usedInNode: usedInChapter,
     });
     // Freeze session questions for this run
     // eslint-disable-next-line react-hooks/exhaustive-deps
